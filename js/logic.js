@@ -1,11 +1,11 @@
-/* 🦄 서연이 유니콘 공부 — 사고력 (루크 타일 · 패턴 · 도형 채우기 · 다른 그림 · 기억 짝맞추기) */
+/* 🦄 서연이 유니콘 공부 — 사고력 (초직관 UI: 루크 타일 · 패턴 · 도형 · 다른 그림 · 짝맞추기) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
 
-  const SUB_LABEL = {
-    luke: '🧩 루크 타일', pattern: '🔴 패턴', shapes: '🔺 도형 채우기',
-    odd: '🔍 다른 그림 찾기', memory: '🧠 기억 짝맞추기'
+  const SUBS = {
+    luke: { ic: '🧩', l: '루크' }, pattern: { ic: '🔴', l: '패턴' }, shapes: { ic: '🔺', l: '도형' },
+    odd: { ic: '🔍', l: '다른그림' }, memory: { ic: '🧠', l: '짝맞추기' }
   };
   const SHAPE_KO = { circle: '동그라미', square: '네모', triangle: '세모', star: '별', heart: '하트', diamond: '마름모' };
   const SHAPE_TILE_COLOR = { circle: '#F472B6', square: '#60A5FA', triangle: '#34D399', star: '#FBBF24', heart: '#A78BFA', diamond: '#38BDF8' };
@@ -35,6 +35,15 @@
     void el.offsetWidth;
     el.classList.add('bumped');
   }
+  function goalOf(key) {
+    const m = App.missions('logic').filter(function (x) { return x.key === key; })[0];
+    return m ? m.goal : 1;
+  }
+  function goalDots(key, filled) {
+    let s = '';
+    for (let i = 0; i < goalOf(key); i++) s += '<span class="adot' + (i < filled ? ' done' : '') + '"></span>';
+    return s;
+  }
 
   function render(root) {
     if (L.week !== App.state.week) {
@@ -53,16 +62,14 @@
       '  <div class="area-head">' +
       '    <div class="ah-left">' +
       '      <span class="ah-badge logic-badge">🧩</span>' +
-      '      <div class="ah-titles">' +
-      '        <h2>사고력 놀이 <small>' + w.label + ' · ' + App.esc(w.title) + '</small></h2>' +
-      '        <p class="ah-desc">' + App.esc(w.logic.desc) + '</p>' +
-      '      </div>' +
+      '      <h2>사고력</h2>' +
       '    </div>' +
       '    <div class="ah-missions" data-area-chips="logic">' + App.chipsHTML('logic') + '</div>' +
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       acts.map(function (k) {
-        return '<button class="sub-tab' + (L.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (L.sub === k) + '">' + (SUB_LABEL[k] || k) + '</button>';
+        const s = SUBS[k] || { ic: '✨', l: k };
+        return '<button class="sub-tab' + (L.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (L.sub === k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="logicBody"></div>' +
@@ -102,7 +109,6 @@
     if (mode === 'color') return colors.map(function (c) { return { id: 'c-' + c.id, type: 'color', color: c.color, name: c.name }; });
     if (mode === 'shape') return shapes.map(function (s) { return { id: 's-' + s, type: 'shape', shape: s, color: SHAPE_TILE_COLOR[s], name: SHAPE_KO[s] }; });
     if (mode === 'count') return [1, 2, 3, 4, 5, 6].map(function (n) { return { id: 'n-' + n, type: 'count', n: n, name: n + '개' }; });
-    // mix
     return colors.map(function (c) { return { id: 'c-' + c.id, type: 'color', color: c.color, name: c.name }; })
       .concat(shapes.map(function (s) { return { id: 's-' + s, type: 'shape', shape: s, color: SHAPE_TILE_COLOR[s], name: SHAPE_KO[s] }; }))
       .concat([1, 2, 3, 4, 5, 6].map(function (n) { return { id: 'n-' + n, type: 'count', n: n, name: n + '개' }; }));
@@ -133,14 +139,14 @@
 
   function lukeCellVisual(tok) {
     if (tok.type === 'color') return '<span class="luke-dot" style="background:' + tok.color + '"></span>';
-    if (tok.type === 'shape') return App.shapeSVG(tok.shape, '#C4B5FD', 58);
+    if (tok.type === 'shape') return App.shapeSVG(tok.shape, '#C4B5FD', 62);
     let s = '';
     for (let i = 0; i < tok.n; i++) s += '<span class="luke-emoji">' + COUNT_EMOJI[tok.n] + '</span>';
     return '<span class="luke-count">' + s + '</span>';
   }
   function lukeTileVisual(tok) {
     if (tok.type === 'color') return '<span class="lt-swatch" style="background:' + tok.color + '"></span>';
-    if (tok.type === 'shape') return App.shapeSVG(tok.shape, tok.color, 46);
+    if (tok.type === 'shape') return App.shapeSVG(tok.shape, tok.color, 50);
     return '<span class="lt-digit">' + tok.n + '</span>';
   }
 
@@ -149,13 +155,16 @@
     const g = L.luke;
     const cols = g.cfg.cols, rows = g.cfg.rows, N = cols * rows;
     const placedCount = Object.keys(g.placed).length;
-    const cellH = rows >= 3 ? 76 : 104;
-    const boardW = cols >= 3 ? 470 : 316;
+    const cellH = rows >= 3 ? 78 : 106;
+    const boardW = cols >= 3 ? 470 : 320;
+    const dots = [];
+    for (let i = 0; i < N; i++) dots.push('<span class="adot' + (i < placedCount ? ' done' : '') + '"></span>');
 
     const cellsHTML = g.cells.map(function (tok, i) {
       const placedTile = g.placed[i];
       const isF = !!placedTile;
-      return '<button class="luke-cell' + (isF ? ' filled' : '') + '" data-cell="' + i + '" data-answer-id="' + tok.id + '"' + (isF ? ' disabled' : '') + '>' +
+      const isWrong = L.luke.wrong.indexOf(i) !== -1;
+      return '<button class="luke-cell' + (isF ? ' filled' : '') + (isWrong ? ' wrong' : '') + '" data-cell="' + i + '" data-answer-id="' + tok.id + '"' + (isF ? ' disabled' : '') + '>' +
         '<span class="lc-num">' + (i + 1) + '</span>' +
         (isF ? '<span class="lc-placed">' + lukeTileVisual(tok) + '<i class="lc-ok">✓</i></span>' : '<span class="lc-q">' + lukeCellVisual(tok) + '</span>') +
         '</button>';
@@ -172,18 +181,13 @@
 
     body.innerHTML =
       '<div class="panel luke-panel">' +
-      '  <div class="luke-top">' +
-      '    <p class="hint">위쪽 그림과 맞는 <b>타일</b>을 아래에서 고르고 → 알맞은 칸을 눌러 놓아! 👆</p>' +
-      '    <div class="luke-prog">' + placedCount + ' / ' + N + ' 칸</div>' +
-      '  </div>' +
+      '  <div class="luke-top"><div class="luke-dots" aria-hidden="true">' + dots.join('') + '</div></div>' +
       '  <div class="luke-board" style="grid-template-columns:repeat(' + cols + ',1fr); width:' + boardW + 'px; --cell-h:' + cellH + 'px">' + cellsHTML + '</div>' +
+      (g.done ? '' : '<div class="luke-hint" aria-hidden="true">👆</div>') +
       '  <div class="luke-tray">' + tilesHTML + '</div>' +
       '  <div class="luke-foot">' +
-      '    <div class="luke-msg" id="lukeMsg">' +
-      (g.done ? '🎉 전부 맞혔어요! 반짝반짝 무늬가 완성됐어요!' : L.luke.wrong.length ? '음, 다른 타일을 찾아볼까? 🤔' : placedCount === 0 ? '아래 타일을 하나 골라 봐!' : '잘하고 있어! 다음 칸도 채워 봐!') +
-      '    </div>' +
-      '    ' + (g.done ? '<div class="luke-reveal">✨🦄✨</div>' : '') +
-      '    <button class="btn primary" id="lukeNext">' + (g.done ? '새 판 →' : '🔄 새로 섞기') + '</button>' +
+      (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '') +
+      '    <button class="btn ' + (g.done ? 'primary ready' : 'soft') + '" id="lukeNext" aria-label="' + (g.done ? '새 판' : '새로 섞기') + '">' + (g.done ? '▶' : '🔄') + '</button>' +
       '  </div>' +
       '</div>';
 
@@ -199,6 +203,7 @@
         const id = t.getAttribute('data-tile-id');
         App.sfx('tap');
         L.luke.sel = (L.luke.sel === id) ? null : id;
+        L.luke.wrong = [];
         renderLuke(body);
       });
     });
@@ -209,9 +214,8 @@
         const answer = cell.getAttribute('data-answer-id');
         if (!L.luke.sel) {
           App.sfx('wrong');
-          bump(cell);
-          const msg = document.getElementById('lukeMsg');
-          if (msg) msg.textContent = '먼저 아래에서 타일을 골라 봐! 👇';
+          L.luke.wrong = [idx];
+          renderLuke(body);
           return;
         }
         if (L.luke.sel === answer) {
@@ -226,10 +230,8 @@
           renderLuke(body);
         } else {
           App.sfx('wrong');
-          if (L.luke.wrong.indexOf(L.luke.sel) === -1) L.luke.wrong.push(L.luke.sel);
-          bump(cell);
-          const msg = document.getElementById('lukeMsg');
-          if (msg) msg.textContent = '음, 다른 타일을 찾아볼까? 🤔';
+          L.luke.wrong = [idx];
+          renderLuke(body);
         }
       });
     });
@@ -242,7 +244,6 @@
 
   /* ================= 패턴 ================= */
   function tokenBySpec(family, spec) {
-    // family: 'color' | 'shape'
     if (family === 'color') {
       const c = D.PATTERN_COLORS.find(function (x) { return x.id === spec; }) || D.PATTERN_COLORS[0];
       return { id: 'c-' + c.id, type: 'color', color: c.color, name: c.name };
@@ -267,14 +268,12 @@
       else unit = [A, B, C];
       const seqSpecs = [];
       for (let i = 0; i < 5; i++) seqSpecs.push(unit[i % unit.length]);
-      // 마지막 칸이 ? : seqSpecs[0..3] 보여주고 seqSpecs[4]가 답
       answer = tokenBySpec(family, seqSpecs[4]);
       seq = seqSpecs.slice(0, 4).map(function (s) { return tokenBySpec(family, s); });
       id = 'pat-' + type + '-' + family + '-' + seqSpecs.join(',');
       tries++;
     } while (done.indexOf(id) !== -1 && tries < 60);
 
-    // 보기 3개
     const pool = family === 'color'
       ? D.PATTERN_COLORS.map(function (c) { return tokenBySpec('color', c.id); })
       : D.PATTERN_SHAPES.map(function (s) { return tokenBySpec('shape', s); });
@@ -288,7 +287,7 @@
     if (isQ) return '<div class="pat-tile q ' + (extraCls || '') + '">?</div>';
     const inner = tok.type === 'color'
       ? '<span class="luke-dot" style="background:' + tok.color + '"></span>'
-      : App.shapeSVG(tok.shape, tok.color, 50);
+      : App.shapeSVG(tok.shape, tok.color, 54);
     return '<div class="pat-tile ' + (extraCls || '') + '">' + inner + '</div>';
   }
 
@@ -296,12 +295,12 @@
     if (!L.pattern) newPattern();
     const p = L.pattern;
     const solved = !!L.patternSolved;
-    const typeKo = p.type === 'AB' ? '두 개가 번갈아' : p.type === 'AAB' ? '둘, 하나 번갈아' : '셋이 돌아가며';
+    const solvedCount = Math.min(App.count('logic', 'pattern'), goalOf('pattern'));
     body.innerHTML =
       '<div class="panel pattern-panel">' +
       '  <div class="pattern-top">' +
-      '    <p class="hint">🔮 ' + typeKo + ' 나오는 <b>무늬</b>야! <b>?</b>에 들어갈 다음 무늬를 골라 봐!</p>' +
-      '    <button class="btn soft small" id="patHear">🔊 다시 보기</button>' +
+      '    <button class="btn soft round" id="patHear" aria-label="다시 보기">🔊</button>' +
+      '    <div class="pat-dots" aria-hidden="true">' + goalDots('pattern', solvedCount) + '</div>' +
       '  </div>' +
       '  <div class="pattern-seq">' +
       p.seq.map(function (t) { return patTileHTML(t); }).join('') +
@@ -311,11 +310,10 @@
       p.options.map(function (t) {
         const isAns = t.id === p.answer.id;
         return '<button class="pattern-opt' + (solved && isAns ? ' correct' : '') + (L.patternWrong.indexOf(t.id) !== -1 ? ' wrong' : '') + '" data-token-id="' + t.id + '"' + (isAns ? ' data-correct="1"' : '') + (solved ? ' disabled' : '') + '>' +
-          (t.type === 'color' ? '<span class="luke-dot" style="background:' + t.color + '"></span>' : App.shapeSVG(t.shape, t.color, 54)) +
+          (t.type === 'color' ? '<span class="luke-dot" style="background:' + t.color + '"></span>' : App.shapeSVG(t.shape, t.color, 58)) +
           '</button>';
       }).join('') +
       '  </div>' +
-      '  <div class="pattern-msg" id="patMsg">' + (solved ? '🎉 정답! 다음 무늬는 ' + App.esc(p.answer.name) + ' !' : '어떤 무늬가 반복되는지 살펴봐 👀') + '</div>' +
       '</div>';
 
     const hear = document.getElementById('patHear');
@@ -348,8 +346,6 @@
           bump(btn);
           btn.classList.add('wrong');
           btn.disabled = true;
-          const msg = document.getElementById('patMsg');
-          if (msg) msg.textContent = '아쉬워! 무늬가 어떻게 반복되는지 다시 봐! 👀';
         }
       });
     });
@@ -371,7 +367,6 @@
     body.innerHTML =
       '<div class="lgshape-wrap">' +
       '  <div class="panel lgshape-board-panel">' +
-      '    <div class="sb-title">🔺 ' + App.esc(board.name) + ' — 같은 모양을 콕콕 채워 봐!</div>' +
       '    <div class="lgshape-board" style="grid-template-columns:repeat(' + board.grid[0].length + ',1fr)">' +
       board.grid.map(function (row, r) {
         return row.map(function (c, col) {
@@ -379,25 +374,23 @@
           const id = r + '-' + col;
           const isF = !!filled[id];
           return '<button class="lgshape-cell shape-cell' + (isF ? ' filled' : '') + '" data-shape="' + c + '" data-id="' + id + '" data-filled="' + (isF ? '1' : '0') + '"' + (isF ? ' disabled' : '') + '>' +
-            App.shapeSVG(c === 'C' ? 'circle' : c === 'T' ? 'triangle' : 'square', isF ? SHAPE_FILL[c] : '#EDE4FF', isF ? 56 : 56) +
+            App.shapeSVG(c === 'C' ? 'circle' : c === 'T' ? 'triangle' : 'square', isF ? SHAPE_FILL[c] : '#EDE4FF', 58) +
             '</button>';
         }).join('');
       }).join('') +
       '    </div>' +
       '  </div>' +
       '  <div class="panel lgshape-side">' +
-      '    <div class="sb-pal-title">모양을 고르고 → 같은 모양 칸을 눌러!</div>' +
       '    <div class="shape-palette">' +
       SHAPE_ORDER.map(function (s) {
         const shape = s === 'C' ? 'circle' : s === 'T' ? 'triangle' : 'square';
-        const ko = s === 'C' ? '동그라미' : s === 'T' ? '세모' : '네모';
         return '<button class="shape-btn' + (L.shapesSel === s ? ' active' : '') + (remaining[s] === 0 ? ' done' : '') + '" data-shape="' + s + '">' +
-          App.shapeSVG(shape, SHAPE_FILL[s], 48) + '<span>' + ko + '</span><b>' + remaining[s] + '</b></button>';
+          App.shapeSVG(shape, SHAPE_FILL[s], 54) + '<b>' + remaining[s] + '</b></button>';
       }).join('') +
       '    </div>' +
-      '    <div class="sb-info" id="lgShapeInfo">' + (done ? '🎉 도형 퍼즐 완성! 조각 ' + total + '개!' : '채운 조각 ' + filledCount + ' / ' + total) + '</div>' +
+      '    <div class="sb-info" id="lgShapeInfo">🧩 ' + filledCount + ' / ' + total + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="btn soft" id="lgShapeReset">🔄 다시</button>' +
+      '      <button class="btn soft round" id="lgShapeReset" aria-label="다시">🔄</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
@@ -427,8 +420,7 @@
         } else {
           App.sfx('wrong');
           bump(cell);
-          const info = document.getElementById('lgShapeInfo');
-          if (info) info.textContent = '다른 모양이야! 같은 모양 칸을 찾아볼까? 🤔';
+          cell.classList.add('wrong');
         }
       });
     });
@@ -460,16 +452,16 @@
   function renderOdd(body) {
     if (!L.odd) newOdd();
     const o = L.odd;
+    const solvedCount = Math.min(App.count('logic', 'odd'), goalOf('odd'));
     body.innerHTML =
       '<div class="panel odd-panel">' +
-      '  <p class="hint">똑같은 그림 사이에 <b>하나만 다른 그림</b>이 숨어 있어! 찾아서 눌러 봐! 🔍</p>' +
+      '  <div class="odd-top"><div class="odd-dots" aria-hidden="true">' + goalDots('odd', solvedCount) + '</div>' + (o.solved ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') + '</div>' +
       '  <div class="odd-grid">' +
       o.items.map(function (e, i) {
         const isOdd = i === o.oddIdx;
         return '<button class="odd-card' + (o.solved && isOdd ? ' correct' : '') + (L.oddWrong.indexOf(i) !== -1 ? ' wrong' : '') + '" data-idx="' + i + '"' + (isOdd ? ' data-correct="1"' : '') + (o.solved ? ' disabled' : '') + '>' + e + '</button>';
       }).join('') +
       '  </div>' +
-      '  <div class="odd-msg" id="oddMsg">' + (o.solved ? '🎉 찾았다! 바로 이 그림이야!' : '잘 살펴봐! 👀') + '</div>' +
       '</div>';
 
     body.querySelectorAll('.odd-card').forEach(function (c) {
@@ -494,8 +486,6 @@
           if (L.oddWrong.indexOf(idx) === -1) L.oddWrong.push(idx);
           bump(c);
           c.classList.add('wrong');
-          const msg = document.getElementById('oddMsg');
-          if (msg) msg.textContent = '그건 똑같은 그림이야! 하나만 다른 걸 찾아봐 🔍';
         }
       });
     });
@@ -523,12 +513,16 @@
   function renderMemory(body) {
     if (!L.memory) newMemory();
     const g = L.memory;
-    const allMatched = g.deck.every(function (c) { return c.matched; });
+    const matched = g.deck.filter(function (c) { return c.matched; }).length / 2;
+    const allMatched = matched >= 4;
+    const dots = [];
+    for (let i = 0; i < 4; i++) dots.push('<span class="adot' + (i < matched ? ' done' : '') + '"></span>');
     body.innerHTML =
       '<div class="panel memory-panel">' +
       '  <div class="memory-top">' +
-      '    <p class="hint">카드를 뒤집어서 <b>같은 그림 2장</b>을 찾아! 🧠</p>' +
-      '    <button class="btn soft small" id="memReset">🔄 새로 섞기</button>' +
+      '    <div class="mem-dots" aria-hidden="true">' + dots.join('') + '</div>' +
+      '    ' + (allMatched ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
+      '    <button class="btn soft round" id="memReset" aria-label="새로 섞기">🔄</button>' +
       '  </div>' +
       '  <div class="mem-grid">' +
       g.deck.map(function (c, i) {
@@ -539,7 +533,6 @@
           '</button>';
       }).join('') +
       '  </div>' +
-      '  <div class="memory-msg" id="memMsg">' + (allMatched ? '🎉 4쌍을 모두 찾았어요! 기억력 최고!' : '카드 2장을 뒤집어서 같은 그림을 찾아봐!') + '</div>' +
       '</div>';
 
     if (allMatched && !L.memoryAwarded) {

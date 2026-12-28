@@ -1,13 +1,13 @@
-/* 🦄 서연이 유니콘 공부 — 영어 놀이 (파닉스 · 따라 말하기 · 듣고 퀴즈 · 대화) */
+/* 🦄 서연이 유니콘 공부 — 영어 놀이 (초직관 UI: 파닉스 · 말하기 · 듣기 · 대화) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
 
   const SUBS = [
-    { k: 'phonics', l: '🔤 파닉스' },
-    { k: 'speak', l: '🗣️ 따라 말하기' },
-    { k: 'quiz', l: '👂 듣고 퀴즈' },
-    { k: 'dialogue', l: '💬 대화' }
+    { k: 'phonics', ic: '🔤', l: '파닉스' },
+    { k: 'speak', ic: '🗣️', l: '말하기' },
+    { k: 'quiz', ic: '👂', l: '듣기' },
+    { k: 'dialogue', ic: '💬', l: '대화' }
   ];
 
   const E = {
@@ -27,6 +27,13 @@
     void el.offsetWidth;
     el.classList.add('bumped');
   }
+  function nudge(el) {
+    if (!el) return;
+    el.classList.remove('nudge');
+    void el.offsetWidth;
+    el.classList.add('nudge');
+    setTimeout(function () { el.classList.remove('nudge'); }, 600);
+  }
 
   function render(root) {
     if (E.week !== App.state.week) {
@@ -35,22 +42,18 @@
       E.q = null; E.qWrong = [];
       E.dlgIdx = 0; E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false;
     }
-    const w = App.weekData();
     root.innerHTML =
       '<section class="area-view area-english" data-area="english">' +
       '  <div class="area-head">' +
       '    <div class="ah-left">' +
       '      <span class="ah-badge english-badge">ABC</span>' +
-      '      <div class="ah-titles">' +
-      '        <h2>영어 놀이 <small>' + w.label + ' · ' + App.esc(w.title) + '</small></h2>' +
-      '        <p class="ah-desc">' + App.esc(w.english.desc) + '</p>' +
-      '      </div>' +
+      '      <h2>영어</h2>' +
       '    </div>' +
       '    <div class="ah-missions" data-area-chips="english">' + App.chipsHTML('english') + '</div>' +
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       SUBS.map(function (s) {
-        return '<button class="sub-tab' + (E.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (E.sub === s.k) + '">' + s.l + '</button>';
+        return '<button class="sub-tab' + (E.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (E.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="englishBody"></div>' +
@@ -82,16 +85,20 @@
     else renderDialogue(body);
   }
 
+  function quizGoal() {
+    const m = App.missions('english').filter(function (x) { return x.key === 'quiz'; })[0];
+    return m ? m.goal : 2;
+  }
+
   /* ================= 파닉스 ================= */
   function renderPhonics(body) {
     const data = ed();
     const done = App.doneList('english', 'phonics');
     body.innerHTML =
       '<div class="panel phonics-panel">' +
-      '  <p class="hint">글자를 누르면 <b>알파벳 이름</b> 대신 <b>소리</b>가 나와! 👂</p>' +
       '  <div class="phonics-grid">' +
       data.letters.map(function (l) {
-        return '<button class="phonics-card' + (done.indexOf(l.letter) !== -1 ? ' done' : '') + '" data-letter="' + l.letter + '">' +
+        return '<button class="phonics-card' + (done.indexOf(l.letter) !== -1 ? ' done' : '') + '" data-letter="' + l.letter + '" aria-label="' + l.letter + ' ' + l.word + '">' +
           '<span class="pc-letter">' + l.letter + '</span>' +
           '<span class="pc-sound">' + l.sound + '</span>' +
           '<span class="pc-emoji">' + l.emoji + '</span>' +
@@ -136,33 +143,29 @@
       '  <div class="read-word en-word">' + App.esc(wd.word) + '</div>' +
       '  <div class="read-sub">' + App.esc(wd.ko) + '</div>' +
       '  <div class="read-actions">' +
-      '    <button class="btn soft big" id="speakListen">🔊 소리 듣기</button>' +
-      '    <button class="btn primary big' + (heard ? ' ready' : '') + '" id="speakDone">🗣️ 말했어요!</button>' +
+      '    <button class="btn soft round big' + (heard ? '' : ' ready') + '" id="speakListen" aria-label="소리 듣기">🔊</button>' +
+      '    <button class="btn primary round big' + (heard ? ' ready' : '') + '" id="speakDone" aria-label="말했어요">✓</button>' +
       '  </div>' +
-      '  <div class="read-msg" id="speakMsg">' + (isDone ? '⭐ 오늘 이 단어를 말했어요!' : heard ? '이제 따라 말하고 눌러 봐!' : '먼저 🔊 소리를 듣고 따라 말해 보자!') + '</div>' +
       '</div>';
 
     const listen = document.getElementById('speakListen');
     const doneBtn = document.getElementById('speakDone');
-    const msg = document.getElementById('speakMsg');
     listen.addEventListener('click', function () {
       bump(listen);
       E.heard[wordKey] = true;
       App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
+      listen.classList.remove('ready');
       doneBtn.classList.add('ready');
-      msg.textContent = '이제 따라 말하고 눌러 봐!';
     });
     doneBtn.addEventListener('click', function () {
       if (!E.heard[wordKey] && App.doneList('english', 'speak').indexOf(wordKey) === -1) {
         App.sfx('wrong');
-        msg.textContent = '먼저 🔊 소리를 들어 볼까?';
-        bump(listen);
+        nudge(listen);
         return;
       }
       bump(doneBtn);
       App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
-      const res = App.award('english', 'speak', wordKey);
-      msg.textContent = res.fresh ? '참 잘했어요! 별 ⭐ +1' : '또 말했구나! 최고예요 💜';
+      App.award('english', 'speak', wordKey);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '🔤'] });
       const dots = body.querySelectorAll('.rdot');
       if (dots[E.speakIdx]) dots[E.speakIdx].classList.add('done');
@@ -171,7 +174,7 @@
         if (E.sub !== 'speak' || !document.getElementById('englishBody')) return;
         E.speakIdx = (E.speakIdx + 1) % words.length;
         renderSpeak(body);
-      }, 1100);
+      }, 1000);
     });
   }
 
@@ -194,13 +197,14 @@
     if (!E.q) newQuiz();
     const q = E.q;
     const wd = W(q.word);
-    const solvedCount = Math.min(App.count('english', 'quiz'), App.missions('english').filter(function (m) { return m.key === 'quiz'; })[0].goal);
+    const solvedCount = Math.min(App.count('english', 'quiz'), quizGoal());
+    const dots = [];
+    for (let i = 0; i < quizGoal(); i++) dots.push('<span class="adot' + (i < solvedCount ? ' done' : '') + '"></span>');
     body.innerHTML =
       '<div class="panel quiz-panel">' +
       '  <div class="quiz-top">' +
-      '    <button class="quiz-listen" id="quizListen">🔊<span>다시 듣기</span></button>' +
-      '    <div class="quiz-q">무슨 말일까? 그림을 골라 봐! 👇</div>' +
-      '    <div class="quiz-prog">' + solvedCount + ' / ' + App.missions('english').filter(function (m) { return m.key === 'quiz'; })[0].goal + '</div>' +
+      '    <button class="quiz-listen btn primary round big" id="quizListen" aria-label="다시 듣기">🔊</button>' +
+      '    <div class="quiz-dots" aria-hidden="true">' + dots.join('') + '</div>' +
       '  </div>' +
       '  <div class="quiz-options">' +
       q.options.map(function (opt) {
@@ -212,7 +216,6 @@
           '</button>';
       }).join('') +
       '  </div>' +
-      '  <div class="quiz-msg" id="quizMsg">소리를 잘 듣고 알맞은 그림을 눌러 봐!</div>' +
       '</div>';
 
     const listen = document.getElementById('quizListen');
@@ -224,14 +227,12 @@
     body.querySelectorAll('.quiz-opt').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const opt = btn.getAttribute('data-word');
-        const msg = document.getElementById('quizMsg');
         if (opt === q.word) {
           App.sfx('pop');
           btn.classList.add('correct');
           body.querySelectorAll('.quiz-opt').forEach(function (x) { x.disabled = true; });
-          msg.textContent = '🎉 정답! ' + wd.word + ' — ' + wd.ko;
           App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
-          const res = App.award('english', 'quiz', q.word);
+          App.award('english', 'quiz', q.word);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔤'] });
           clearTimeout(quizTimer);
           quizTimer = setTimeout(function () {
@@ -239,19 +240,17 @@
             E.q = null;
             renderQuiz(body);
             if (E.q) App.speak(W(E.q.word).word, 'en-US', { rate: 0.7, pitch: 1.05 });
-          }, 1000);
+          }, 950);
         } else {
           App.sfx('wrong');
           if (E.qWrong.indexOf(opt) === -1) E.qWrong.push(opt);
           btn.classList.add('wrong');
           btn.disabled = true;
           bump(btn);
-          msg.textContent = '다시 들어 볼까? 🔊 버튼을 눌러 봐!';
         }
       });
     });
 
-    // 첫 문제는 소리 안내 (이미 터치로 들어왔으니 재생 시도)
     if (!q.played) {
       q.played = true;
       const t = setTimeout(function () {
@@ -295,32 +294,30 @@
         }
       }
     }
-    if (E.dlgFinished) {
-      chat += '<div class="dlg-finish">🎉 대화 성공! 멋진 영어였어요! <b>별 ⭐ +1</b></div>';
-    } else if (cur && cur.who === 'kid') {
-      chat += '<div class="dlg-reply"><div class="dlg-reply-title">🧒 뭐라고 답할까?</div><div class="dlg-options">' +
+    if (E.dlgFinished) chat += '<div class="dlg-finish" aria-hidden="true">🎉</div>';
+    if (!E.dlgFinished && cur && cur.who === 'kid') {
+      chat += '<div class="dlg-options">' +
         cur.options.map(function (op) {
           return '<button class="dlg-opt' + (E.dlgWrong.indexOf(op) !== -1 ? ' wrong' : '') + '" data-opt="' + App.esc(op) + '"' + (op === cur.answer ? ' data-correct="1"' : '') + '>' + App.esc(op) + '</button>';
         }).join('') +
-        '</div></div>';
+        '</div>';
     }
 
     body.innerHTML =
       '<div class="panel dlg-panel">' +
       '  <div class="dlg-head">' +
-      '    <div class="dlg-titles">💬 ' + App.esc(dlg.title) + ' <small>' + (E.dlgStep + 1 > steps.length ? '끝!' : Math.min(E.dlgStep + 1, steps.length) + ' / ' + steps.length) + '</small></div>' +
       '    <div class="dlg-chips">' +
       list.map(function (d, i) {
-        return '<button class="dlg-chip' + (i === E.dlgIdx ? ' active' : '') + '" data-dlg="' + i + '">' + (i + 1) + '번 대화</button>';
+        return '<button class="dlg-chip' + (i === E.dlgIdx ? ' active' : '') + '" data-dlg="' + i + '" aria-label="' + (i + 1) + '번 대화">' + (i + 1) + '</button>';
       }).join('') +
-      (E.dlgFinished ? '<button class="btn primary small" id="dlgNext">다음 대화 →</button>' : '') +
       '    </div>' +
+      (E.dlgFinished ? '<button class="btn primary ready" id="dlgNext" aria-label="다음 대화">▶</button>' : '') +
       '  </div>' +
       '  <div class="dlg-chat" id="dlgChat">' + chat + '</div>' +
       '  <div class="dlg-foot">' +
       (cur && cur.who === 'uni' && !E.dlgFinished
-        ? '<button class="dlg-continue" id="dlgContinue">👆 다 들었어! 이제 내가 답할래</button>'
-        : '<span class="dlg-tip">' + (E.dlgFinished ? '다른 대화도 골라서 해 보자! 💜' : '알맞은 대답을 눌러 봐! 💜') + '</span>') +
+        ? '<button class="dlg-continue btn primary big" id="dlgContinue" aria-label="이제 내가 답할래">👆</button>'
+        : '') +
       '  </div>' +
       '</div>';
 
@@ -393,7 +390,6 @@
       const st = steps[Math.min(E.dlgStep, steps.length - 1)];
       if (st && st.who === 'uni') App.speak(st.speak || st.text, 'en-US', { rate: 0.72, pitch: 1.05 });
     }
-    // 처음 대화 화면에 들어오면 유니콘 인사 읽어 주기
     if (!E.dlgSpokenAt || E.dlgSpokenAt !== E.dlgIdx + ':' + E.dlgStep + ':' + E.week) {
       E.dlgSpokenAt = E.dlgIdx + ':' + E.dlgStep + ':' + E.week;
       if (cur && cur.who === 'uni' && E.dlgStep === 0) {

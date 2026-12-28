@@ -1,19 +1,19 @@
-/* 🦄 서연이 유니콘 공부 — 숫자 놀이 (넘버블럭스 블럭 · 더하기 · 빼기 · 순서 · 2씩 세기 · 도형 블럭) */
+/* 🦄 서연이 유니콘 공부 — 숫자 놀이 (초직관 UI: 큰 블럭 · 숫자 · 동그라미) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
 
-  const SUB_LABEL = {
-    blocks: '🧱 블럭', add: '➕ 더하기', sub: '➖ 빼기',
-    order: '🔢 순서 맞추기', skip: '🐰 2씩 세기', shapes: '🟦 도형 블럭'
+  const SUBS = {
+    blocks: { ic: '🧱', l: '블럭' }, add: { ic: '➕', l: '더하기' }, sub: { ic: '➖', l: '빼기' },
+    order: { ic: '🔢', l: '순서' }, skip: { ic: '🐰', l: '2씩' }, shapes: { ic: '🟦', l: '도형' }
   };
   const FOCUS = { 1: 11, 2: 14, 3: 17, 4: 14 };
   const BLOCK_COLOR = { R: '#F87171', O: '#FB923C', Y: '#FBBF24', G: '#34D399', S: '#60A5FA', P: '#F472B6', V: '#A78BFA' };
-  const BLOCK_NAME = { R: '빨강', O: '주황', Y: '노랑', G: '초록', S: '하늘', P: '핑크', V: '보라' };
+  const BOARD_SHORT = { house: '집', rocket: '로켓' };
 
   const M = {
     sub: 'blocks', week: null,
-    num: null, numLit: [],
+    num: null,
     q: null, qKind: null, qSolved: false, qWrong: [],
     order: null, orderPlaced: 0, orderWrong: [],
     skipRound: 0, skipPlaced: 0,
@@ -25,7 +25,6 @@
   function blockEl(color, extra) {
     return '<span class="blk' + (extra ? ' ' + extra : '') + '" style="--c:' + color + '"></span>';
   }
-
   function bump(el) {
     if (!el) return;
     el.classList.remove('bumped');
@@ -50,16 +49,14 @@
       '  <div class="area-head">' +
       '    <div class="ah-left">' +
       '      <span class="ah-badge math-badge">123</span>' +
-      '      <div class="ah-titles">' +
-      '        <h2>숫자 놀이 <small>' + w.label + ' · ' + App.esc(w.title) + '</small></h2>' +
-      '        <p class="ah-desc">' + App.esc(w.math.desc) + '</p>' +
-      '      </div>' +
+      '      <h2>숫자</h2>' +
       '    </div>' +
       '    <div class="ah-missions" data-area-chips="math">' + App.chipsHTML('math') + '</div>' +
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       acts.map(function (k) {
-        return '<button class="sub-tab' + (M.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (M.sub === k) + '">' + (SUB_LABEL[k] || k) + '</button>';
+        const s = SUBS[k] || { ic: '✨', l: k };
+        return '<button class="sub-tab' + (M.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (M.sub === k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="mathBody"></div>' +
@@ -93,7 +90,7 @@
     else if (M.sub === 'shapes') renderShapes(body);
   }
 
-  /* ================= 블럭 ================= */
+  /* ================= 블럭 (넘버블럭스) ================= */
   function renderBlocks(body) {
     const m = md();
     const nums = m.nums;
@@ -114,32 +111,30 @@
       for (let i = 0; i < ones; i++) oneBlocks += blockEl(numColor(ones));
       stageHTML =
         '<div class="pillar-wrap">' +
-        '  <div class="pillar-col"><div class="pillar-tag">10 기둥</div><div class="tower pillar" data-kind="pillar" data-count="10">' + pillar + '</div></div>' +
+        '  <div class="tower pillar" data-kind="pillar" data-count="10">' + pillar + '</div>' +
         '  <span class="plus-mini">+</span>' +
-        '  <div class="ones-col"><div class="pillar-tag">낱개 ' + ones + '</div><div class="tower ones" data-kind="ones" data-count="' + ones + '">' + oneBlocks + '</div></div>' +
+        '  <div class="tower ones" data-kind="ones" data-count="' + ones + '">' + oneBlocks + '</div>' +
         '</div>';
     }
 
     body.innerHTML =
       '<div class="blocks-wrap">' +
       '  <aside class="panel num-list-panel' + (nums.length > 13 ? ' dense' : '') + '">' +
-      '    <div class="np-title">번호를 골라 봐</div>' +
       '    <div class="num-chips">' +
       nums.map(function (x) {
-        return '<button class="num-chip' + (x === n ? ' active' : '') + (done.indexOf(String(x)) !== -1 ? ' done' : '') + '" data-n="' + x + '" style="--c:' + numColor(x > 10 ? x - 10 : x) + '">' + x + '</button>';
+        return '<button class="num-chip' + (x === n ? ' active' : '') + (done.indexOf(String(x)) !== -1 ? ' done' : '') + '" data-n="' + x + '" style="--c:' + numColor(x > 10 ? x - 10 : x) + '" aria-label="' + x + '">' + x + '</button>';
       }).join('') +
       '    </div>' +
       '  </aside>' +
       '  <div class="panel blocks-stage-panel">' +
       '    <div class="blocks-head">' +
       '      <span class="bn-big" id="bnBig">' + n + '</span>' +
-      '      <span class="bn-name" id="bnName">' + App.NUM_NATIVE[n] + '</span>' +
-      '      <span class="bn-eq" id="bnEq">' + (n > 10 ? '10 + ' + (n - 10) + ' = ' + n : n + ' = ' + App.NUM_NATIVE[n]) + '</span>' +
+      '      <span class="bn-eq" id="bnEq">' + (n > 10 ? '10 + ' + (n - 10) : '') + '</span>' +
       '    </div>' +
       '    <div class="blocks-stage" id="blocksStage">' + stageHTML + '</div>' +
       '    <div class="blocks-actions">' +
-      '      <button class="btn primary" id="blockSpeak">🔊 세어 보기</button>' +
-      '      <span class="blocks-hint" id="blocksHint">' + (n > 10 ? '10 기둥 하나 + 낱개 ' + (n - 10) + '개!' : '블럭을 하나씩 짚으며 세어 봐!') + '</span>' +
+      '      <button class="btn round big" id="blockSpeak" aria-label="세어 보기">🔊</button>' +
+      '      <button class="btn primary big" id="blockNext" aria-label="다음 숫자">▶</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
@@ -160,15 +155,19 @@
       App.award('math', 'blocks', String(n));
       const chip = body.querySelector('.num-chip[data-n="' + n + '"]');
       if (chip) chip.classList.add('done');
-      // 블럭 하나씩 반짝
       const blks = Array.prototype.slice.call(body.querySelectorAll('.blocks-stage .blk'));
       blks.forEach(function (b, i) {
         b.classList.remove('lit');
         setTimeout(function () { b.classList.add('lit'); }, 120 + i * 70);
         setTimeout(function () { b.classList.remove('lit'); }, 120 + i * 70 + 520);
       });
-      const hint = document.getElementById('blocksHint');
-      if (hint) hint.textContent = App.NUM_NATIVE[n] + '! 별 ⭐ +1';
+    });
+    const nextBtn = document.getElementById('blockNext');
+    nextBtn.addEventListener('click', function () {
+      App.sfx('tap');
+      const i = nums.indexOf(M.num);
+      M.num = nums[(i + 1) % nums.length];
+      renderBlocks(body);
     });
   }
 
@@ -253,7 +252,7 @@
       '<div class="panel calc-panel">' +
       '  <div class="calc-top">' +
       '    <div class="calc-eq" id="calcEq">' + eqHTML + '</div>' +
-      '    <button class="btn soft small" id="calcHear">🔊 다시 듣기</button>' +
+      '    <button class="btn soft round" id="calcHear" aria-label="다시 듣기">🔊</button>' +
       '  </div>' +
       '  <div class="calc-stage' + (solved ? ' solved' : '') + '">' + stageHTML + '</div>' +
       '  <div class="calc-choices">' +
@@ -262,8 +261,8 @@
       }).join('') +
       '  </div>' +
       '  <div class="calc-foot">' +
-      '    <span class="calc-msg" id="calcMsg">' + (solved ? '🎉 정답! ' + (kind === 'add' ? q.a + ' + ' + q.b + ' = ' + q.ans : q.t + ' − ' + q.b + ' = ' + q.ans) : '몇 개일까? 알맞은 수를 눌러 봐!') + '</span>' +
-      '    <button class="btn primary" id="calcNext"' + (solved ? '' : ' disabled') + '>다음 문제 →</button>' +
+      '    <span class="done-emoji' + (solved ? ' show' : '') + '" id="calcDone" aria-hidden="true">🎉</span>' +
+      '    <button class="btn primary' + (solved ? ' ready' : '') + '" id="calcNext" aria-label="다음 문제"' + (solved ? '' : ' disabled') + '>▶</button>' +
       '  </div>' +
       '</div>';
 
@@ -292,8 +291,6 @@
           App.sfx('wrong');
           btn.classList.add('wrong');
           bump(btn);
-          const msg = document.getElementById('calcMsg');
-          if (msg) msg.textContent = '아쉬워! 블럭을 다시 세어 볼까? 🤔';
         }
       });
     });
@@ -304,7 +301,6 @@
       renderCalc(body, kind);
     });
     if (!solved) {
-      // 문제 시작 시 한 번 읽어 주기 (터치 직후라 재생 가능)
       const t = setTimeout(function () {
         if (M.sub === kind && M.week === App.state.week && !M.qSolved && document.getElementById('calcEq')) sayQuestion();
       }, 250);
@@ -338,9 +334,9 @@
     const o = M.order;
     const placed = M.orderPlaced;
     const pool = App.seededShuffle(o.nums, App.hashStr(o.id));
+    const doneAll = placed >= 5;
     body.innerHTML =
       '<div class="panel order-panel">' +
-      '  <p class="hint">작은 수부터 차례대로 눌러서 칸에 넣어 봐! 👆</p>' +
       '  <div class="order-slots">' +
       o.nums.map(function (v, i) {
         return '<div class="order-slot' + (i < placed ? ' filled' : '') + '" data-slot="' + i + '">' + (i < placed ? v : '<span>' + (i + 1) + '</span>') + '</div>';
@@ -353,8 +349,8 @@
       }).join('') +
       '  </div>' +
       '  <div class="order-foot">' +
-      '    <span class="order-msg" id="orderMsg">' + (placed >= 5 ? '🎉 순서대로 척척! 정답이에요!' : placed === 0 ? '가장 작은 수부터 시작!' : '잘하고 있어! 다음은 뭘까?') + '</span>' +
-      '    <button class="btn primary" id="orderNext">' + (placed >= 5 ? '새 문제 →' : '새 문제 🔄') + '</button>' +
+      '    <span class="done-emoji' + (doneAll ? ' show' : '') + '" id="orderDone" aria-hidden="true">🎉</span>' +
+      '    <button class="btn ' + (doneAll ? 'primary ready' : 'soft') + '" id="orderNext" aria-label="새 문제">' + (doneAll ? '▶' : '🔄') + '</button>' +
       '  </div>' +
       '</div>';
 
@@ -363,7 +359,6 @@
         if (M.orderPlaced >= 5) return;
         const v = parseInt(t.getAttribute('data-v'), 10);
         const want = o.nums[M.orderPlaced];
-        const msg = document.getElementById('orderMsg');
         if (v === want) {
           App.sfx('pop');
           App.speak(App.NUM_SINO[v], 'ko-KR', { rate: 0.82 });
@@ -376,8 +371,8 @@
         } else {
           App.sfx('wrong');
           M.orderWrong.push(v);
+          t.classList.add('wrong');
           bump(t);
-          if (msg) msg.textContent = v > want ? '조금 더 작은 수가 먼저야! 👇' : '조금 더 큰 수를 찾아볼까? 👆';
         }
       });
     });
@@ -398,22 +393,20 @@
     body.innerHTML =
       '<div class="panel skip-panel">' +
       '  <div class="skip-head">' +
-      '    <p class="hint">' + (round === 0 ? '2씩 묶어서 세어 봐! 2 · 4 · 6 … 카드를 차례대로 눌러! 🐰' : '이번엔 20에서 2씩 거꾸로 세어 봐! 🐰') + '</p>' +
-      '    <button class="btn soft small" id="skipSwitch">' + (round === 0 ? '↔️ 거꾸로 세기' : '↔️ 앞으로 세기') + '</button>' +
+      '    <button class="btn soft round" id="skipSwitch" aria-label="' + (round === 0 ? '거꾸로 세기' : '앞으로 세기') + '">' + (round === 0 ? '⬆️' : '⬇️') + '</button>' +
       '  </div>' +
       '  <div class="skip-grid">' +
       seq.map(function (v, i) {
         const state = i < placed ? 'lit' : (i === placed ? 'next' : '');
-        return '<button class="skip-card ' + state + '" data-idx="' + i + '" data-v="' + v + '">' +
+        return '<button class="skip-card ' + state + '" data-idx="' + i + '" data-v="' + v + '" aria-label="' + v + '">' +
           '<span class="skip-pair"><i></i><i></i></span>' +
           '<span class="skip-num">' + v + '</span>' +
-          '<span class="skip-tag">' + (i + 1) + '번째</span>' +
           '</button>';
       }).join('') +
       '  </div>' +
       '  <div class="skip-foot">' +
-      '    <span class="skip-msg" id="skipMsg">' + (done ? '🎉 20까지 2씩! 곱셈 씨앗을 심었어요!' : placed === 0 ? (round === 0 ? '2부터 눌러 봐!' : '20부터 눌러 봐!') : '좋아! 다음 카드를 눌러!') + '</span>' +
-      '    <button class="btn primary" id="skipReset">🔄 처음부터</button>' +
+      '    <span class="done-emoji' + (done ? ' show' : '') + '" id="skipDone" aria-hidden="true">🎉</span>' +
+      '    <button class="btn soft" id="skipReset" aria-label="처음부터">🔄</button>' +
       '  </div>' +
       '</div>';
 
@@ -423,8 +416,6 @@
         if (idx !== M.skipPlaced) {
           App.sfx('wrong');
           bump(c);
-          const msg = document.getElementById('skipMsg');
-          if (msg) msg.textContent = '차례대로 눌러 봐! ' + (M.skipPlaced === 0 ? '처음 카드부터!' : (M.skipPlaced) + '번째 카드 다음이야!');
           return;
         }
         const v = seq[idx];
@@ -434,13 +425,8 @@
         if (M.skipPlaced >= seq.length) {
           App.award('math', 'skip', id);
           App.confetti(20, { emojis: ['✨', '⭐', '💜', '🐰'] });
-          const msg0 = document.getElementById('skipMsg');
-          if (msg0) msg0.textContent = '';
         }
         renderSkip(body);
-        const doneNow = M.skipPlaced >= seq.length;
-        const msg = document.getElementById('skipMsg');
-        if (doneNow) msg.textContent = '🎉 2씩 세기 성공! 별 ⭐ +1';
       });
     });
     document.getElementById('skipReset').addEventListener('click', function () {
@@ -475,30 +461,29 @@
     body.innerHTML =
       '<div class="shapeblk-wrap">' +
       '  <div class="panel shapeblk-board-panel">' +
-      '    <div class="sb-title">🟦 ' + App.esc(board.name) + ' — 같은 색 블럭으로 콕콕 채워 봐!</div>' +
+      '    <div class="sb-title">' + App.esc(BOARD_SHORT[key] || '도형') + '</div>' +
       '    <div class="shapeblk-board" style="grid-template-columns:repeat(' + board.cols + ',1fr)">' +
       board.grid.map(function (row, r) {
         return row.map(function (c, col) {
           if (!c) return '<div class="sb-cell empty"></div>';
           const id = r + '-' + col;
           const isF = !!filled[id];
-          return '<button class="sb-cell' + (isF ? ' filled' : '') + '" data-color="' + c + '" data-id="' + id + '" data-filled="' + (isF ? '1' : '0') + '"' + (isF ? ' disabled' : '') + ' style="--c:' + BLOCK_COLOR[c] + '">' + (isF ? '<span class="sb-inner"></span>' : '') + '</button>';
+          return '<button class="sb-cell' + (isF ? ' filled' : '') + '" data-color="' + c + '" data-id="' + id + '" data-filled="' + (isF ? '1' : '0') + '"' + (isF ? ' disabled' : '') + ' style="--c:' + BLOCK_COLOR[c] + '" aria-label="' + id + '"></button>';
         }).join('');
       }).join('') +
       '    </div>' +
       '  </div>' +
       '  <div class="panel shapeblk-side">' +
-      '    <div class="sb-pal-title">색깔 블럭을 고르고 → 같은 색 칸을 눌러!</div>' +
       '    <div class="sb-palette">' +
       palette.map(function (c) {
-        return '<button class="sb-pal' + (M.color === c ? ' active' : '') + (remaining[c] === 0 ? ' done' : '') + '" data-color="' + c + '" style="--c:' + BLOCK_COLOR[c] + '">' +
-          '<span class="sb-swatch"></span>' + BLOCK_NAME[c] + ' <b>' + remaining[c] + '</b></button>';
+        return '<button class="sb-pal' + (M.color === c ? ' active' : '') + (remaining[c] === 0 ? ' done' : '') + '" data-color="' + c + '" style="--c:' + BLOCK_COLOR[c] + '" aria-label="' + c + '">' +
+          '<span class="sb-swatch"></span><b>' + remaining[c] + '</b></button>';
       }).join('') +
       '    </div>' +
-      '    <div class="sb-info" id="sbInfo">' + (done ? '🎉 도형 블럭 완성! 블럭 ' + totalCells + '개!' : '채운 블럭 ' + filledCount + ' / ' + totalCells) + '</div>' +
+      '    <div class="sb-info" id="sbInfo">🧱 ' + filledCount + ' / ' + totalCells + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="btn soft" id="sbReset">🔄 다시</button>' +
-      '      <button class="btn primary" id="sbNext"' + (done ? '' : ' disabled') + '>다음 그림 →</button>' +
+      '      <button class="btn soft round" id="sbReset" aria-label="다시">🔄</button>' +
+      '      <button class="btn primary' + (done ? ' ready' : '') + '" id="sbNext" aria-label="다음 그림"' + (done ? '' : ' disabled') + '>▶</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
@@ -528,8 +513,7 @@
         } else {
           App.sfx('wrong');
           bump(cell);
-          const info = document.getElementById('sbInfo');
-          if (info) info.textContent = '다른 색이야! ' + (BLOCK_NAME[c] || '') + ' 칸을 찾아볼까? 🤔';
+          cell.classList.add('wrong');
         }
       });
     });

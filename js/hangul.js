@@ -1,4 +1,4 @@
-/* 🦄 서연이 유니콘 공부 — 한글 놀이 (소리 · 조합 · 따라쓰기 · 따라 읽기) */
+/* 🦄 서연이 유니콘 공부 — 한글 놀이 (초직관 UI: 소리 · 조합 · 쓰기 · 읽기) */
 (function () {
   'use strict';
   const App = window.App, Views = window.Views;
@@ -18,10 +18,10 @@
   let readTimer = null;
 
   const SUBS = [
-    { k: 'sound', l: '🔊 소리' },
-    { k: 'combo', l: '🧩 조합 놀이' },
-    { k: 'trace', l: '✏️ 따라쓰기' },
-    { k: 'read', l: '📖 따라 읽기' }
+    { k: 'sound', ic: '🔊', l: '소리' },
+    { k: 'combo', ic: '🧩', l: '조합' },
+    { k: 'trace', ic: '✏️', l: '쓰기' },
+    { k: 'read', ic: '📖', l: '읽기' }
   ];
 
   function hg() { return App.weekData().hangul; }
@@ -43,6 +43,13 @@
     void el.offsetWidth;
     el.classList.add('bumped');
   }
+  function nudge(el) {
+    if (!el) return;
+    el.classList.remove('nudge');
+    void el.offsetWidth;
+    el.classList.add('nudge');
+    setTimeout(function () { el.classList.remove('nudge'); }, 600);
+  }
 
   function render(root) {
     if (H.week !== App.state.week) {
@@ -56,16 +63,13 @@
       '  <div class="area-head">' +
       '    <div class="ah-left">' +
       '      <span class="ah-badge hangul-badge">가</span>' +
-      '      <div class="ah-titles">' +
-      '        <h2>한글 놀이 <small>' + w.label + ' · ' + App.esc(w.title) + '</small></h2>' +
-      '        <p class="ah-desc">' + App.esc(w.hangul.desc) + '</p>' +
-      '      </div>' +
+      '      <h2>한글</h2>' +
       '    </div>' +
       '    <div class="ah-missions" data-area-chips="hangul">' + App.chipsHTML('hangul') + '</div>' +
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       SUBS.map(function (s) {
-        return '<button class="sub-tab' + (H.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (H.sub === s.k) + '">' + s.l + '</button>';
+        return '<button class="sub-tab' + (H.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (H.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="hangulBody"></div>' +
@@ -106,10 +110,9 @@
     const done = App.doneList('hangul', 'sound');
     body.innerHTML =
       '<div class="panel sound-panel">' +
-      '  <p class="hint">큰 글자를 눌러 소리를 들어 봐! 👂 <span class="hint-sub">소리 카드를 누를 때마다 별 ⭐ +1</span></p>' +
       '  <div class="sound-grid">' +
       data.sounds.map(function (s) {
-        return '<button class="sound-card' + (s.type === 'v' ? ' is-vowel' : '') + (done.indexOf(s.char) !== -1 ? ' done' : '') + '" data-char="' + s.char + '">' +
+        return '<button class="sound-card' + (s.type === 'v' ? ' is-vowel' : '') + (done.indexOf(s.char) !== -1 ? ' done' : '') + '" data-char="' + s.char + '" aria-label="' + s.char + ' ' + s.word + ' 소리">' +
           '<span class="sc-char">' + s.char + '</span>' +
           '<span class="sc-say">' + s.say + '</span>' +
           '<span class="sc-word"><span class="sc-emoji">' + s.emoji + '</span>' + s.word + '</span>' +
@@ -141,23 +144,21 @@
       '<div class="panel combo-panel">' +
       '  <div class="combo-chips">' +
       combos.map(function (c, i) {
-        return '<button class="combo-chip' + (i === H.comboIdx ? ' active' : '') + (done.indexOf(c.result) !== -1 ? ' done' : '') + '" data-idx="' + i + '">' + c.result + '<i>✓</i></button>';
+        return '<button class="combo-chip' + (i === H.comboIdx ? ' active' : '') + (done.indexOf(c.result) !== -1 ? ' done' : '') + '" data-idx="' + i + '" aria-label="' + c.result + '">' + c.result + '<i>✓</i></button>';
       }).join('') +
       '  </div>' +
       '  <div class="combo-stage' + (H.comboMerged ? ' merged' : '') + '">' +
-      '    <button class="combo-card c-card' + (H.comboSel.c ? ' sel' : '') + '" data-part="c"><span>' + cur.c + '</span><small>자음</small></button>' +
+      '    <button class="combo-card c-card' + (H.comboSel.c ? ' sel' : '') + '" data-part="c" aria-label="' + (CONS_SAY[cur.c] || cur.c) + '"><span>' + cur.c + '</span><small>자음</small></button>' +
       '    <span class="combo-op">+</span>' +
-      '    <button class="combo-card v-card' + (H.comboSel.v ? ' sel' : '') + '" data-part="v"><span>' + cur.v + '</span><small>모음</small></button>' +
+      '    <button class="combo-card v-card' + (H.comboSel.v ? ' sel' : '') + '" data-part="v" aria-label="' + (VOW_SAY[cur.v] || cur.v) + '"><span>' + cur.v + '</span><small>모음</small></button>' +
       '    <span class="combo-op eq">=</span>' +
       '    <div class="combo-result' + (H.comboMerged ? ' show' : '') + '" id="comboResult">' + (H.comboMerged ? cur.result : '?') + '</div>' +
       '  </div>' +
-      '  <div class="combo-guide" id="comboGuide">' +
-      (H.comboMerged ? '🎉 짠! ' + cur.c + ' + ' + cur.v + ' = ' + cur.result + ' !' : '두 글자를 하나씩 눌러 합쳐 봐! (' + cur.c + ' + ' + cur.v + ')') +
-      '  </div>' +
+      '  <div class="combo-guide' + (H.comboMerged ? ' ok' : '') + '" aria-hidden="true">' + (H.comboMerged ? '🎉' : '👆👆') + '</div>' +
       '  <div class="combo-actions">' +
-      '    <button class="btn soft" id="comboAgain">🔄 다시</button>' +
-      '    <button class="btn soft" id="comboHear"' + (H.comboMerged ? '' : ' disabled') + '>🔊 ' + cur.result + ' 듣기</button>' +
-      '    <button class="btn primary" id="comboNext">다음 글자 →</button>' +
+      '    <button class="btn round" id="comboAgain" aria-label="다시">🔄</button>' +
+      '    <button class="btn round" id="comboHear" aria-label="듣기"' + (H.comboMerged ? '' : ' disabled') + '>🔊</button>' +
+      '    <button class="btn primary" id="comboNext" aria-label="다음 글자">▶</button>' +
       '  </div>' +
       '</div>';
 
@@ -218,52 +219,50 @@
     });
   }
 
-  /* ================= 따라쓰기 ================= */
+  /* ================= 따라쓰기 (초심플: 큰 색 동그라미 · 🗑️ · ✓ · ▶) ================= */
   function renderTrace(body) {
     const items = traceItems();
     if (H.traceIdx >= items.length) H.traceIdx = 0;
     const cur = items[H.traceIdx];
     const done = App.doneList('hangul', 'trace');
-    const isDone = done.indexOf(cur.char) !== -1;
 
     body.innerHTML =
       '<div class="trace-wrap">' +
       '  <div class="trace-stage panel">' +
-      '    <div class="trace-topline">' +
-      '      <span class="trace-parts">' + cur.char + ' <b>=</b> ' + App.esc(cur.parts) + '</span>' +
-      '      <button class="btn soft small" id="traceHear">🔊 소리</button>' +
-      '    </div>' +
       '    <div class="trace-canvas-wrap">' +
       '      <canvas id="traceCanvas" class="trace-canvas" aria-label="' + cur.char + ' 따라쓰기"></canvas>' +
-      '      <div class="trace-success" id="traceSuccess">참 잘했어요! ⭐</div>' +
+      '      <div class="trace-toast" id="traceToast" aria-hidden="true">✏️👆</div>' +
+      '      <div class="trace-success" id="traceSuccess" aria-hidden="true">⭐</div>' +
       '    </div>' +
       '  </div>' +
       '  <div class="trace-side panel">' +
+      '    <div class="trace-topline">' +
+      '      <span class="trace-parts">' + cur.char + ' <b>=</b> ' + App.esc(cur.parts) + '</span>' +
+      '      <button class="btn round" id="traceHear" aria-label="소리">🔊</button>' +
+      '    </div>' +
       '    <div class="trace-chips">' +
       items.map(function (it, i) {
-        return '<button class="trace-chip' + (i === H.traceIdx ? ' active' : '') + (done.indexOf(it.char) !== -1 ? ' done' : '') + (it.name ? ' is-name' : '') + '" data-idx="' + i + '">' + it.char + '</button>';
+        return '<button class="trace-chip' + (i === H.traceIdx ? ' active' : '') + (done.indexOf(it.char) !== -1 ? ' done' : '') + (it.name ? ' is-name' : '') + '" data-idx="' + i + '" aria-label="' + it.char + '">' + it.char + '</button>';
       }).join('') +
       '    </div>' +
-      '    <div class="ts-label">✏️ 펜 색을 골라 봐</div>' +
-      '    <div class="pen-row">' +
+      '    <div class="pen-row" role="group" aria-label="펜 색">' +
       App.PENS.map(function (p) {
-        return '<button class="pen-btn' + (p.id === H.pen ? ' active' : '') + '" data-pen="' + p.id + '" title="' + p.name + '">' +
-          '<span class="pen-dot pen-' + p.id + '"></span><small>' + p.name + '</small></button>';
+        return '<button class="pen-btn' + (p.id === H.pen ? ' active' : '') + '" data-pen="' + p.id + '" aria-label="' + p.name + ' 펜" title="' + p.name + '">' +
+          '<span class="pen-dot pen-' + p.id + '"></span></button>';
       }).join('') +
       '    </div>' +
       '    <div class="trace-actions">' +
-      '      <button class="btn soft" id="traceClear">🧽 지우기</button>' +
-      '      <button class="btn primary big" id="traceCheck">다 썼어요! ⭐</button>' +
+      '      <button class="btn round big" id="traceClear" aria-label="지우기">🗑️</button>' +
+      '      <button class="btn primary big check" id="traceCheck" aria-label="다 썼어요">✓</button>' +
+      '      <button class="btn round big" id="traceNext" aria-label="다음 글자">▶</button>' +
       '    </div>' +
-      '    <div class="trace-msg" id="traceMsg">' + (isDone ? '⭐ 오늘 이 글자를 멋지게 썼어요!' : '연한 보라 글자를 손가락으로 따라 써 보세요!') + '</div>' +
-      '    <button class="btn soft" id="traceNext">다음 글자 →</button>' +
       '  </div>' +
       '</div>';
 
     /* --- 캔버스 세팅 --- */
     const canvas = document.getElementById('traceCanvas');
     const wrap = canvas.parentElement;
-    const msg = document.getElementById('traceMsg');
+    const toastEl = document.getElementById('traceToast');
     const successEl = document.getElementById('traceSuccess');
     const strokes = [];
     let curStroke = null, drawing = false, activeId = null;
@@ -353,10 +352,7 @@
     canvas.addEventListener('pointerdown', function (e) {
       e.preventDefault();
       if (drawing) return;
-      if (msg.classList.contains('warn')) {
-        msg.classList.remove('warn');
-        msg.textContent = '다 썼으면 「다 썼어요! ⭐」를 눌러 봐!';
-      }
+      if (toastEl) toastEl.classList.remove('show');
       drawing = true;
       activeId = e.pointerId;
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
@@ -426,7 +422,7 @@
       redraw();
       App.sfx('tap');
       successEl.classList.remove('show');
-      msg.textContent = '깨끗이 지웠어! 다시 따라 써 보자 ✏️';
+      toastEl.classList.remove('show');
     });
     const checkBtn = document.getElementById('traceCheck');
     checkBtn.addEventListener('click', function () {
@@ -435,19 +431,17 @@
       const okBox = st.w >= W * 0.22 && st.h >= Hh * 0.22;
       if (!(okLen && okBox)) {
         App.sfx('wrong');
-        bump(clearBtn);
         wrap.classList.remove('shake');
         void wrap.offsetWidth;
         wrap.classList.add('shake');
-        msg.textContent = '조금 더 글자 모양을 따라 써 볼까? ✏️ (연한 보라 선 위를 쭉-)';
-        msg.classList.add('warn');
+        successEl.classList.remove('show');
+        toastEl.classList.add('show');
         return;
       }
-      msg.classList.remove('warn');
-      const res = App.award('hangul', 'trace', cur.char);
+      toastEl.classList.remove('show');
+      App.award('hangul', 'trace', cur.char);
       successEl.classList.add('show');
       App.confetti(18, { emojis: ['✨', '⭐', '💜', '✏️'] });
-      msg.textContent = res.fresh ? '참 잘했어요! 별 ⭐ +1' : '또 써 봤구나! 정말 멋져 💜';
       const chip = body.querySelector('.trace-chip[data-idx="' + H.traceIdx + '"]');
       if (chip) chip.classList.add('done');
     });
@@ -459,7 +453,7 @@
     });
   }
 
-  /* ================= 따라 읽기 ================= */
+  /* ================= 따라 읽기 (초심플: 🔊 · ✓) ================= */
   function renderRead(body) {
     const items = hg().read;
     if (H.readIdx >= items.length) H.readIdx = 0;
@@ -478,33 +472,29 @@
       '  <div class="read-word">' + App.esc(cur.text) + '</div>' +
       '  <div class="read-sub">' + App.esc(cur.sub) + '</div>' +
       '  <div class="read-actions">' +
-      '    <button class="btn soft big" id="readListen">🔊 소리 듣기</button>' +
-      '    <button class="btn primary big' + (heard ? ' ready' : '') + '" id="readDone">🙋 읽었어요!</button>' +
+      '    <button class="btn soft round big' + (heard ? '' : ' ready') + '" id="readListen" aria-label="소리 듣기">🔊</button>' +
+      '    <button class="btn primary round big' + (heard ? ' ready' : '') + '" id="readDone" aria-label="읽었어요">✓</button>' +
       '  </div>' +
-      '  <div class="read-msg" id="readMsg">' + (isDone ? '⭐ 오늘 이 글자를 읽었어요!' : heard ? '이제 소리 내어 따라 읽고 눌러 봐!' : '먼저 🔊 소리를 듣고 따라 읽어 보자!') + '</div>' +
       '</div>';
 
     const listen = document.getElementById('readListen');
     const doneBtn = document.getElementById('readDone');
-    const msg = document.getElementById('readMsg');
     listen.addEventListener('click', function () {
       bump(listen);
       H.heard[cur.text] = true;
       App.speak(cur.text, 'ko-KR', { rate: 0.72 });
+      listen.classList.remove('ready');
       doneBtn.classList.add('ready');
-      msg.textContent = '이제 소리 내어 따라 읽고 눌러 봐!';
     });
     doneBtn.addEventListener('click', function () {
-      if (!H.heard[cur.text] && !App.doneList('hangul', 'read').includes(cur.text)) {
+      if (!H.heard[cur.text] && App.doneList('hangul', 'read').indexOf(cur.text) === -1) {
         App.sfx('wrong');
-        msg.textContent = '먼저 🔊 소리를 들어 볼까?';
-        bump(listen);
+        nudge(listen);
         return;
       }
       bump(doneBtn);
       App.speak(cur.text, 'ko-KR', { rate: 0.72 });
-      const res = App.award('hangul', 'read', cur.text);
-      msg.textContent = res.fresh ? '참 잘 읽었어요! 별 ⭐ +1' : '또 읽었구나! 최고예요 💜';
+      App.award('hangul', 'read', cur.text);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '📖'] });
       const dots = body.querySelectorAll('.rdot');
       if (dots[H.readIdx]) dots[H.readIdx].classList.add('done');
@@ -513,7 +503,7 @@
         if (!document.getElementById('hangulBody') || H.sub !== 'read') return;
         H.readIdx = (H.readIdx + 1) % items.length;
         renderRead(body);
-      }, 1100);
+      }, 1000);
     });
   }
 

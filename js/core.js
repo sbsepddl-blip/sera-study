@@ -297,10 +297,8 @@
 
   function stickerModalHTML(st) {
     const isCrown = st.id === 'crown';
-    const kicker = st.bonus ? '모든 스티커를 다 모았어요!' : '오늘의 유니콘 스티커 획득! 🎉';
-    const line = st.bonus ? '보너스 별을 +3 더 받았어요! 정말 대단해요 💜'
-      : isCrown ? '4주차 4칸 도장 완성! 왕관 유니콘이 왔어요 👑'
-        : '오늘 4칸 도장을 모두 채웠어요! 최고예요 💜';
+    const kicker = st.bonus ? '🌟 보너스!' : '🦄 오늘의 스티커!';
+    const line = st.bonus ? '⭐ +3' : isCrown ? '👑 4주차 완주!' : '🎉 4칸 도장 완성!';
     return '<div class="stk-pop">' +
       '<div class="stk-pop-glow"></div>' +
       '<div class="stk-pop-emoji">' + (isCrown ? '<span class="crown-emoji">👑</span>🦄' : st.emoji) + '</div>' +
@@ -359,7 +357,7 @@
     if (res.areaDone) {
       sfx('stamp');
       confetti(26);
-      toast(AREA_NAMES[area] + ' 도장 완성!', '🎉');
+      toast(AREA_NAMES[area] + ' 도장!', '🎉');
     }
     if (res.sticker) {
       const st = res.sticker;
@@ -372,8 +370,7 @@
     return missions(area).map(function (m) {
       const c = Math.min(count(area, m.key), m.goal);
       const done = c >= m.goal;
-      return '<span class="mchip' + (done ? ' done' : '') + '" data-mkey="' + m.key + '">' +
-        (done ? '✓' : '○') + ' ' + esc(m.label) + ' <b>' + c + '/' + m.goal + '</b></span>';
+      return '<span class="adot' + (done ? ' done' : '') + '" data-mkey="' + m.key + '" data-count="' + c + '" data-goal="' + m.goal + '" aria-label="' + esc(m.label) + ' ' + c + '/' + m.goal + '"></span>';
     }).join('');
   }
   function refreshChips(area) {
@@ -442,15 +439,46 @@
   }
 
   /* ---------- 부모님 모달 ---------- */
+  function weekDetailHTML(n) {
+    const w = D.WEEKS[n];
+    const now = n === state.week;
+    const areas = [['hangul', '한글'], ['math', '숫자'], ['english', '영어'], ['logic', '사고력']];
+    const missionList = now ? areas.map(function (a) {
+      const ms = missions(a[0]);
+      const parts = ms.map(function (m) {
+        const c = Math.min(count(a[0], m.key), m.goal);
+        return (c >= m.goal ? '✓' : '○') + ' ' + esc(m.label) + ' ' + c + '/' + m.goal;
+      }).join(' · ');
+      return '<li><b>' + a[1] + '</b> ' + parts + '</li>';
+    }).join('') : '';
+    return '<div class="pweek' + (now ? ' now' : '') + '">' +
+      '<div class="pweek-head"><b>' + w.label + ' · ' + esc(w.title) + '</b>' + (now ? '<span class="pweek-now">지금</span>' : '') + '</div>' +
+      '<div class="pweek-tag">' + esc(w.tagline) + ' · ' + esc(w.theme) + '</div>' +
+      '<ul class="pweek-list">' + w.preview.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul>' +
+      (now && missionList ? '<div class="pweek-msub">오늘 진도 (절반 모드 ' + (state.halfMode ? 'ON' : 'OFF') + ')</div><ul class="pweek-missions">' + missionList + '</ul>' : '') +
+      '</div>';
+  }
   function parentModalHTML() {
     const weeks = [1, 2, 3, 4].map(function (n) {
       return '<button class="week-chip' + (state.week === n ? ' active' : '') + '" data-pweek="' + n + '">' + n + '주차</button>';
     }).join('');
+    const cur = weekData();
+    const all = [1, 2, 3, 4].map(function (n) { return weekDetailHTML(n); }).join('');
+    const nextN = state.week < 4 ? state.week + 1 : null;
     return '<div class="modal-head"><h3>👩‍👧 부모님 메뉴</h3><button class="modal-x" id="modalX" aria-label="닫기">✕</button></div>' +
       '<div class="parent-block">' +
-      '<div class="pb-title">📅 주차 선택하기</div>' +
+      '<div class="pb-title">📅 주차 선택</div>' +
       '<div class="week-chips parent-weeks">' + weeks + '</div>' +
-      '<p class="pb-hint">지금은 <b>' + weekData().label + ' · ' + esc(weekData().title) + '</b> 진도표예요.</p>' +
+      '<p class="pb-hint">지금은 <b>' + cur.label + ' · ' + esc(cur.title) + '</b> (' + esc(cur.theme) + ')</p>' +
+      (nextN ? '<button class="pr-btn pb-preview" id="pPreview">👀 다음 주차(' + nextN + '주차) 미리 보기</button>'
+        : '<p class="pb-hint">👑 마지막 주차예요! 4주차 4칸 도장을 채우면 <b>왕관 유니콘 스티커</b>가 열려요.</p>') +
+      '</div>' +
+      '<div class="parent-block">' +
+      '<div class="pb-title">📋 ' + cur.label + ' 진도표 · 오늘 진도</div>' +
+      weekDetailHTML(state.week) +
+      '</div>' +
+      '<div class="parent-block">' +
+      '<details class="pb-weeks"><summary>📚 1~4주차 전체 진도표 보기</summary>' + all + '</details>' +
       '</div>' +
       '<div class="parent-block parent-row">' +
       '<button class="pr-btn" id="pSound">' + (state.soundOn ? '🔊 소리 켜짐' : '🔇 소리 꺼짐') + '</button>' +
@@ -475,6 +503,8 @@
         save(); sfx('tap'); showParentModal(); if (App.render) App.render();
       });
     });
+    const pv = document.getElementById('pPreview');
+    if (pv) pv.addEventListener('click', function () { sfx('tap'); showPreviewModal(state.week < 4 ? state.week + 1 : 4); });
     const ps = document.getElementById('pSound');
     if (ps) ps.addEventListener('click', function () {
       state.soundOn = !state.soundOn; save(); refreshChrome(); sfx('tap'); showParentModal();
@@ -538,7 +568,7 @@
     if (document.querySelector('.ah-missions')) AREAS.forEach(refreshChips);
     sfx('tap');
     if (res.sticker) setTimeout(function () { showStickerModal(res.sticker); }, 350);
-    else if (res.area) { sfx('stamp'); toast(AREA_NAMES[res.area] + ' 도장 완성!', '🎉'); }
+    else if (res.area) { sfx('stamp'); toast(AREA_NAMES[res.area] + ' 도장!', '🎉'); }
     if (App.render) App.render();
     return res;
   }
