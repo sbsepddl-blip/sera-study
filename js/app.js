@@ -1,4 +1,4 @@
-/* 🦄 서연이 유니콘 공부 — 라우터 & 부팅 */
+/* 🦄 서연이 유니콘 공부 v2 — 라우터 & 부팅 */
 (function () {
   'use strict';
   const App = window.App;
@@ -6,9 +6,12 @@
 
   App.tab = 'home';
 
-  App.go = function (tab) {
+  App.go = function (tab, opts) {
     if (TABS.indexOf(tab) === -1) tab = 'home';
+    opts = opts || {};
+    if (!opts.keepPending) App.clearPending();
     App.tab = tab;
+    App.beginNav();
     App.render();
   };
 
@@ -29,6 +32,8 @@
     }
     App.refreshChrome();
   };
+
+  function isPortrait() { return window.innerHeight > window.innerWidth; }
 
   function init() {
     document.querySelectorAll('#tabbar .tab-btn').forEach(function (b) {
@@ -58,6 +63,22 @@
       App.ensureAudio();
       try { if ('speechSynthesis' in window) window.speechSynthesis.getVoices(); } catch (e) { /* noop */ }
     }, { passive: true });
+
+    // 가로/세로가 바뀌면 퀘스트 맵(지그재그 길)을 다시 그림
+    let wasPortrait = isPortrait();
+    let rzT = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(rzT);
+      rzT = setTimeout(function () {
+        const now = isPortrait();
+        if (now !== wasPortrait) {
+          wasPortrait = now;
+          if (App.tab === 'home' && App.render) App.render();
+        } else if (App.tab === 'home' && window.Views.home && window.Views.home.relayout) {
+          window.Views.home.relayout();
+        }
+      }, 140);
+    });
 
     App.ensureDay();
     App.refreshChrome();

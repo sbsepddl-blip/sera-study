@@ -1,4 +1,4 @@
-/* 🦄 서연이 유니콘 공부 — 숫자 놀이 (초직관 UI: 큰 블럭 · 숫자 · 동그라미) */
+/* 🦄 서연이 유니콘 공부 v2 — 숫자 놀이 (넘버블럭스 블럭 · 더하기·빼기 · 순서 · 2씩 · 도형 + 자동 다음!) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
@@ -10,17 +10,20 @@
   const FOCUS = { 1: 11, 2: 14, 3: 17, 4: 14 };
   const BLOCK_COLOR = { R: '#F87171', O: '#FB923C', Y: '#FBBF24', G: '#34D399', S: '#60A5FA', P: '#F472B6', V: '#A78BFA' };
   const BOARD_SHORT = { house: '집', rocket: '로켓' };
+  const AUTO_MS = 1050;
+  const QUEST_MS = 1150;
 
   const M = {
     sub: 'blocks', week: null,
     num: null,
-    q: null, qKind: null, qSolved: false, qWrong: [],
+    q: null, qKind: null, qSolved: false, qWrong: [], qPlayed: 0,
     order: null, orderPlaced: 0, orderWrong: [],
     skipRound: 0, skipPlaced: 0,
-    boardIdx: 0, color: null, filled: {}
+    boardIdx: 0, color: null, filled: {},
+    _readT: null, _autoT: null
   };
 
-  function md() { return App.weekData().math; }
+  function md() { return App.levelData().math; }
   function numColor(n) { return D.NUM_COLORS[n] || D.NUM_COLORS[10]; }
   function blockEl(color, extra) {
     return '<span class="blk' + (extra ? ' ' + extra : '') + '" style="--c:' + color + '"></span>';
@@ -31,17 +34,31 @@
     void el.offsetWidth;
     el.classList.add('bumped');
   }
+  function alive() { return App.tab === 'math' && !!document.getElementById('mathBody'); }
+
+  function applyPending() {
+    const p = App.pendingFor('math');
+    if (!p) return;
+    App.consumePending();
+    if (p.sub) M.sub = p.sub;
+    if (p.sub === 'blocks' && p.item) {
+      const n = parseInt(p.item, 10);
+      if (!isNaN(n) && md().nums.indexOf(n) !== -1) M.num = n;
+    }
+  }
 
   function render(root) {
-    if (M.week !== App.state.week) {
-      M.week = App.state.week;
+    if (M.week !== App.state.lv) {
+      M.week = App.state.lv;
       M.sub = 'blocks'; M.num = FOCUS[M.week] || 1;
       M.q = null; M.qSolved = false; M.qWrong = [];
       M.order = null; M.orderPlaced = 0; M.orderWrong = [];
       M.skipRound = 0; M.skipPlaced = 0;
       M.boardIdx = 0; M.color = null; M.filled = {};
     }
-    const w = App.weekData();
+    applyPending();
+    if (M.week !== App.state.lv) { M.week = App.state.lv; }
+    const w = App.levelData();
     const acts = w.math.activities.slice();
     if (acts.indexOf(M.sub) === -1) M.sub = 'blocks';
     root.innerHTML =
@@ -78,9 +95,18 @@
   }
 
   function renderSub() {
+    if (M._readT) { clearTimeout(M._readT); M._readT = null; }
+    if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+    /* 끝난 문제·판으로 다시 들어오면 새 문제·다음 판으로 (자동 넘김 중에 나갔던 경우) */
+    if (M.sub === 'add' || M.sub === 'sub') { if (M.qSolved) newQuestion(M.sub); }
+    if (M.sub === 'order' && M.order && M.orderPlaced >= 5) newOrderPuzzle();
+    if (M.sub === 'skip' && M.skipPlaced >= 10) { M.skipRound = M.skipRound === 0 ? 1 : 0; M.skipPlaced = 0; }
+    if (M.sub === 'shapes' && M._shapesAwarded) {
+      const bds = (md().shapesBoards && md().shapesBoards.length) ? md().shapesBoards : ['house'];
+      M.boardIdx = (M.boardIdx + 1) % bds.length; M.filled = {}; M._shapesAwarded = false; M.color = null;
+    }
     const body = document.getElementById('mathBody');
     if (!body) return;
-    if (M._readT) { clearTimeout(M._readT); M._readT = null; }
     body.className = 'area-body sub-' + M.sub;
     if (M.sub === 'blocks') renderBlocks(body);
     else if (M.sub === 'add') renderCalc(body, 'add');
@@ -133,18 +159,24 @@
       '    </div>' +
       '    <div class="blocks-stage" id="blocksStage">' + stageHTML + '</div>' +
       '    <div class="blocks-actions">' +
-      '      <button class="btn round big" id="blockSpeak" aria-label="세어 보기">🔊</button>' +
-      '      <button class="btn primary big" id="blockNext" aria-label="다음 숫자">▶</button>' +
+      '      <button class="btn soft round mini" id="blockPrev" aria-label="이전 숫자">◀</button>' +
+      '      <button class="btn primary big" id="blockSpeak" aria-label="세어 보기">🔊</button>' +
+      '      <button class="btn soft round mini" id="blockNext" aria-label="다음 숫자">▶</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
+
+    function goNum(x) {
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+      M.num = x;
+      if (alive() && M.sub === 'blocks') renderBlocks(body);
+    }
 
     body.querySelectorAll('.num-chip').forEach(function (c) {
       c.addEventListener('click', function () {
         const x = parseInt(c.getAttribute('data-n'), 10) || 1;
         App.sfx('tap');
-        M.num = x;
-        if (M.sub === 'blocks') renderBlocks(body);
+        goNum(x);
       });
     });
 
@@ -152,7 +184,7 @@
     speakBtn.addEventListener('click', function () {
       bump(speakBtn);
       App.speak(App.NUM_NATIVE[n], 'ko-KR', { rate: 0.72 });
-      App.award('math', 'blocks', String(n));
+      const res = App.award('math', 'blocks', String(n));
       const chip = body.querySelector('.num-chip[data-n="' + n + '"]');
       if (chip) chip.classList.add('done');
       const blks = Array.prototype.slice.call(body.querySelectorAll('.blocks-stage .blk'));
@@ -161,13 +193,26 @@
         setTimeout(function () { b.classList.add('lit'); }, 120 + i * 70);
         setTimeout(function () { b.classList.remove('lit'); }, 120 + i * 70 + 520);
       });
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+      if (App.journey(res, QUEST_MS)) return;
+      M._autoT = setTimeout(function () {
+        if (!alive() || M.sub !== 'blocks') return;
+        const i = nums.indexOf(M.num);
+        M.num = nums[(i + 1) % nums.length];
+        renderBlocks(body);
+      }, AUTO_MS + 250);
+    });
+    const prevBtn = document.getElementById('blockPrev');
+    prevBtn.addEventListener('click', function () {
+      App.sfx('tap');
+      const i = nums.indexOf(M.num);
+      goNum(nums[(i - 1 + nums.length) % nums.length]);
     });
     const nextBtn = document.getElementById('blockNext');
     nextBtn.addEventListener('click', function () {
       App.sfx('tap');
       const i = nums.indexOf(M.num);
-      M.num = nums[(i + 1) % nums.length];
-      renderBlocks(body);
+      goNum(nums[(i + 1) % nums.length]);
     });
   }
 
@@ -211,6 +256,7 @@
     M.qKind = kind;
     M.qSolved = false;
     M.qWrong = [];
+    M.qPlayed = (M.qPlayed || 0) + 1;
   }
 
   function renderCalc(body, kind) {
@@ -252,7 +298,7 @@
       '<div class="panel calc-panel">' +
       '  <div class="calc-top">' +
       '    <div class="calc-eq" id="calcEq">' + eqHTML + '</div>' +
-      '    <button class="btn soft round" id="calcHear" aria-label="다시 듣기">🔊</button>' +
+      '    <button class="btn soft round mini" id="calcHear" aria-label="다시 듣기">🔊</button>' +
       '  </div>' +
       '  <div class="calc-stage' + (solved ? ' solved' : '') + '">' + stageHTML + '</div>' +
       '  <div class="calc-choices">' +
@@ -262,13 +308,20 @@
       '  </div>' +
       '  <div class="calc-foot">' +
       '    <span class="done-emoji' + (solved ? ' show' : '') + '" id="calcDone" aria-hidden="true">🎉</span>' +
-      '    <button class="btn primary' + (solved ? ' ready' : '') + '" id="calcNext" aria-label="다음 문제"' + (solved ? '' : ' disabled') + '>▶</button>' +
+      '    <button class="btn soft round mini" id="calcSkip" aria-label="다른 문제">🔄</button>' +
+      '    <button class="btn soft round mini" id="calcNext" aria-label="다음 문제">▶</button>' +
       '  </div>' +
       '</div>';
 
     function sayQuestion() {
       if (kind === 'add') App.speak(App.NUM_SINO[q.a] + ' 더하기 ' + App.NUM_SINO[q.b] + '는 몇일까?', 'ko-KR', { rate: 0.82 });
       else App.speak(App.NUM_SINO[q.t] + ' 빼기 ' + App.NUM_SINO[q.b] + '는 몇일까?', 'ko-KR', { rate: 0.82 });
+    }
+    function nextQuestion() {
+      if (M._readT) { clearTimeout(M._readT); M._readT = null; }
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+      newQuestion(kind);
+      if (alive() && M.sub === kind) renderCalc(body, kind);
     }
     const hear = document.getElementById('calcHear');
     hear.addEventListener('click', function () { bump(hear); sayQuestion(); });
@@ -284,8 +337,15 @@
           App.speak(kind === 'add'
             ? App.NUM_SINO[q.a] + ' 더하기 ' + App.NUM_SINO[q.b] + '는 ' + App.NUM_SINO[q.ans]
             : App.NUM_SINO[q.t] + ' 빼기 ' + App.NUM_SINO[q.b] + '는 ' + App.NUM_SINO[q.ans], 'ko-KR', { rate: 0.82 });
-          App.award('math', kind, q.id);
+          const res = App.award('math', kind, q.id);
           renderCalc(body, kind);
+          if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+          if (App.journey(res, QUEST_MS + 100)) return;
+          M._autoT = setTimeout(function () {
+            if (!alive() || M.sub !== kind) return;
+            newQuestion(kind);
+            renderCalc(body, kind);
+          }, AUTO_MS + 350);
         } else {
           M.qWrong.push(v);
           App.sfx('wrong');
@@ -295,14 +355,12 @@
       });
     });
     const next = document.getElementById('calcNext');
-    next.addEventListener('click', function () {
-      App.sfx('tap');
-      newQuestion(kind);
-      renderCalc(body, kind);
-    });
+    next.addEventListener('click', function () { App.sfx('tap'); nextQuestion(); });
+    const skipBtn = document.getElementById('calcSkip');
+    skipBtn.addEventListener('click', function () { App.sfx('tap'); nextQuestion(); });
     if (!solved) {
       const t = setTimeout(function () {
-        if (M.sub === kind && M.week === App.state.week && !M.qSolved && document.getElementById('calcEq')) sayQuestion();
+        if (M.sub === kind && M.week === App.state.lv && !M.qSolved && document.getElementById('calcEq')) sayQuestion();
       }, 250);
       M._readT = t;
     }
@@ -350,7 +408,7 @@
       '  </div>' +
       '  <div class="order-foot">' +
       '    <span class="done-emoji' + (doneAll ? ' show' : '') + '" id="orderDone" aria-hidden="true">🎉</span>' +
-      '    <button class="btn ' + (doneAll ? 'primary ready' : 'soft') + '" id="orderNext" aria-label="새 문제">' + (doneAll ? '▶' : '🔄') + '</button>' +
+      '    <button class="btn soft round mini" id="orderNext" aria-label="새 문제">' + (doneAll ? '▶' : '🔄') + '</button>' +
       '  </div>' +
       '</div>';
 
@@ -364,8 +422,17 @@
           App.speak(App.NUM_SINO[v], 'ko-KR', { rate: 0.82 });
           M.orderPlaced++;
           if (M.orderPlaced >= 5) {
-            App.award('math', 'order', o.id);
+            const res = App.award('math', 'order', o.id);
             App.confetti(18, { emojis: ['✨', '⭐', '💜', '🔢'] });
+            renderOrder(body);
+            if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+            if (App.journey(res, QUEST_MS + 150)) return;
+            M._autoT = setTimeout(function () {
+              if (!alive() || M.sub !== 'order') return;
+              newOrderPuzzle();
+              renderOrder(body);
+            }, AUTO_MS + 300);
+            return;
           }
           renderOrder(body);
         } else {
@@ -378,6 +445,7 @@
     });
     document.getElementById('orderNext').addEventListener('click', function () {
       App.sfx('tap');
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
       newOrderPuzzle();
       renderOrder(body);
     });
@@ -393,7 +461,7 @@
     body.innerHTML =
       '<div class="panel skip-panel">' +
       '  <div class="skip-head">' +
-      '    <button class="btn soft round" id="skipSwitch" aria-label="' + (round === 0 ? '거꾸로 세기' : '앞으로 세기') + '">' + (round === 0 ? '⬆️' : '⬇️') + '</button>' +
+      '    <button class="btn soft round mini" id="skipSwitch" aria-label="' + (round === 0 ? '거꾸로 세기' : '앞으로 세기') + '">' + (round === 0 ? '⬆️' : '⬇️') + '</button>' +
       '  </div>' +
       '  <div class="skip-grid">' +
       seq.map(function (v, i) {
@@ -406,7 +474,7 @@
       '  </div>' +
       '  <div class="skip-foot">' +
       '    <span class="done-emoji' + (done ? ' show' : '') + '" id="skipDone" aria-hidden="true">🎉</span>' +
-      '    <button class="btn soft" id="skipReset" aria-label="처음부터">🔄</button>' +
+      '    <button class="btn soft round mini" id="skipReset" aria-label="처음부터">🔄</button>' +
       '  </div>' +
       '</div>';
 
@@ -423,19 +491,31 @@
         App.speak(App.NUM_SINO[v], 'ko-KR', { rate: 0.82 });
         M.skipPlaced++;
         if (M.skipPlaced >= seq.length) {
-          App.award('math', 'skip', id);
+          const res = App.award('math', 'skip', id);
           App.confetti(20, { emojis: ['✨', '⭐', '💜', '🐰'] });
+          renderSkip(body);
+          if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+          if (App.journey(res, QUEST_MS + 250)) return;
+          M._autoT = setTimeout(function () {
+            if (!alive() || M.sub !== 'skip') return;
+            M.skipRound = round === 0 ? 1 : 0;
+            M.skipPlaced = 0;
+            renderSkip(body);
+          }, AUTO_MS + 450);
+          return;
         }
         renderSkip(body);
       });
     });
     document.getElementById('skipReset').addEventListener('click', function () {
       App.sfx('tap');
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
       M.skipPlaced = 0;
       renderSkip(body);
     });
     document.getElementById('skipSwitch').addEventListener('click', function () {
       App.sfx('tap');
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
       M.skipRound = round === 0 ? 1 : 0;
       M.skipPlaced = 0;
       renderSkip(body);
@@ -482,16 +562,25 @@
       '    </div>' +
       '    <div class="sb-info" id="sbInfo">🧱 ' + filledCount + ' / ' + totalCells + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="btn soft round" id="sbReset" aria-label="다시">🔄</button>' +
-      '      <button class="btn primary' + (done ? ' ready' : '') + '" id="sbNext" aria-label="다음 그림"' + (done ? '' : ' disabled') + '>▶</button>' +
+      '      <button class="btn soft round mini" id="sbReset" aria-label="다시">🔄</button>' +
+      '      <button class="btn soft round mini" id="sbNext" aria-label="다음 그림"' + (done ? '' : ' disabled') + '>▶</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
     if (done && !M._shapesAwarded) {
       M._shapesAwarded = true;
-      App.award('math', 'shapes', 'board-' + key);
+      const res = App.award('math', 'shapes', 'board-' + key);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🟦'] });
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
+      if (!App.journey(res, QUEST_MS + 150)) {
+        M._autoT = setTimeout(function () {
+          if (!alive() || M.sub !== 'shapes') return;
+          M.boardIdx = (M.boardIdx + 1) % boards.length;
+          M.filled = {}; M._shapesAwarded = false; M.color = null;
+          renderShapes(body);
+        }, AUTO_MS + 300);
+      }
     }
 
     body.querySelectorAll('.sb-pal').forEach(function (p) {
@@ -519,11 +608,13 @@
     });
     document.getElementById('sbReset').addEventListener('click', function () {
       App.sfx('tap');
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
       M.filled = {}; M._shapesAwarded = false;
       renderShapes(body);
     });
     document.getElementById('sbNext').addEventListener('click', function () {
       App.sfx('tap');
+      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
       M.boardIdx = (M.boardIdx + 1) % boards.length;
       M.filled = {}; M._shapesAwarded = false; M.color = null;
       renderShapes(body);

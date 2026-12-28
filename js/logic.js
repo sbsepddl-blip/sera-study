@@ -1,4 +1,4 @@
-/* 🦄 서연이 유니콘 공부 — 사고력 (초직관 UI: 루크 타일 · 패턴 · 도형 · 다른 그림 · 짝맞추기) */
+/* 🦄 서연이 유니콘 공부 v2 — 사고력 (루크 타일 · 패턴 · 도형 · 다른 그림 · 짝맞추기 + 자동 다음!) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
@@ -17,6 +17,8 @@
     ['⭐', '🌟'], ['🍦', '🍭'], ['🐟', '🐬'], ['🌸', '🌼'], ['⚽', '🏀'], ['🎈', '🎀']
   ];
   const MEMORY_EMOJIS = ['🦄', '🌈', '🐰', '🐱', '🍓', '⭐', '🎀', '🦋', '🌸', '🍭', '🐼', '🧁'];
+  const AUTO_MS = 1150;
+  const QUEST_MS = 1250;
 
   const L = {
     sub: 'luke', week: null,
@@ -26,18 +28,19 @@
     odd: null, oddWrong: [],
     memory: null, memoryOpen: [], memoryLock: false, memoryAwarded: false
   };
-  let patTimer = null, oddTimer = null, memTimer = null;
+  let patTimer = null, oddTimer = null, memTimer = null, lukeTimer = null, shapesTimer = null;
 
-  function ld() { return App.weekData().logic; }
+  function ld() { return App.levelData().logic; }
   function bump(el) {
     if (!el) return;
     el.classList.remove('bumped');
     void el.offsetWidth;
     el.classList.add('bumped');
   }
+  function alive() { return App.tab === 'logic' && !!document.getElementById('logicBody'); }
   function goalOf(key) {
-    const m = App.missions('logic').filter(function (x) { return x.key === key; })[0];
-    return m ? m.goal : 1;
+    const list = App.levelQuests().filter(function (q) { return q.sub === key; });
+    return Math.max(1, list.length);
   }
   function goalDots(key, filled) {
     let s = '';
@@ -45,16 +48,24 @@
     return s;
   }
 
+  function applyPending() {
+    const p = App.pendingFor('logic');
+    if (!p) return;
+    App.consumePending();
+    if (p.sub) L.sub = p.sub;
+  }
+
   function render(root) {
-    if (L.week !== App.state.week) {
-      L.week = App.state.week;
+    if (L.week !== App.state.lv) {
+      L.week = App.state.lv;
       L.sub = 'luke';
       L.luke = null; L.pattern = null; L.patternSolved = null; L.patternWrong = [];
       L.shapesKey = 'house'; L.shapesFilled = {}; L.shapesSel = 'C'; L.shapesAwarded = false;
       L.odd = null; L.oddWrong = [];
       L.memory = null; L.memoryOpen = []; L.memoryAwarded = false; L.memoryLock = false;
     }
-    const w = App.weekData();
+    applyPending();
+    const w = App.levelData();
     const acts = w.logic.activities.slice();
     if (acts.indexOf(L.sub) === -1) L.sub = acts[0] || 'luke';
     root.innerHTML =
@@ -91,7 +102,13 @@
   }
 
   function renderSub() {
-    clearTimeout(patTimer); clearTimeout(oddTimer); clearTimeout(memTimer);
+    clearTimeout(patTimer); clearTimeout(oddTimer); clearTimeout(memTimer); clearTimeout(lukeTimer); clearTimeout(shapesTimer);
+    /* 끝난 판으로 다시 들어오면 새 판으로 (자동 넘김 중에 나갔던 경우) */
+    if (L.sub === 'luke' && L.luke && L.luke.done) newLukeRound();
+    if (L.sub === 'pattern' && L.pattern && L.patternSolved) newPattern();
+    if (L.sub === 'odd' && L.odd && L.odd.solved) L.odd = null;
+    if (L.sub === 'shapes' && L.shapesAwarded) { L.shapesFilled = {}; L.shapesAwarded = false; }
+    if (L.sub === 'memory' && L.memory && L.memoryAwarded) newMemory();
     const body = document.getElementById('logicBody');
     if (!body) return;
     body.className = 'area-body sub-' + L.sub;
@@ -130,7 +147,7 @@
       } else {
         cells = App.shuffle(lukeTokenPool(cfg.mode)).slice(0, N);
       }
-      id = 'luke-w' + App.state.week + '-' + cfg.mode + '-' + cells.map(function (t) { return t.id; }).sort().join('|');
+      id = 'luke-w' + App.state.lv + '-' + cfg.mode + '-' + cells.map(function (t) { return t.id; }).sort().join('|');
       tries++;
     } while (done.indexOf(id) !== -1 && tries < 40);
     const tiles = App.shuffle(cells);
@@ -187,14 +204,22 @@
       '  <div class="luke-tray">' + tilesHTML + '</div>' +
       '  <div class="luke-foot">' +
       (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '') +
-      '    <button class="btn ' + (g.done ? 'primary ready' : 'soft') + '" id="lukeNext" aria-label="' + (g.done ? '새 판' : '새로 섞기') + '">' + (g.done ? '▶' : '🔄') + '</button>' +
+      '    <button class="btn ' + (g.done ? 'primary' : 'soft') + ' round mini" id="lukeNext" aria-label="' + (g.done ? '새 판' : '새로 섞기') + '">' + (g.done ? '▶' : '🔄') + '</button>' +
       '  </div>' +
       '</div>';
 
     if (g.done && !g.awarded) {
       g.awarded = true;
-      App.award('logic', 'luke', g.id);
+      const res = App.award('logic', 'luke', g.id);
       App.confetti(26, { emojis: ['✨', '⭐', '💜', '🦄', '🧩'] });
+      clearTimeout(lukeTimer);
+      if (!App.journey(res, QUEST_MS + 150)) {
+        lukeTimer = setTimeout(function () {
+          if (!alive() || L.sub !== 'luke') return;
+          newLukeRound();
+          renderLuke(body);
+        }, AUTO_MS + 350);
+      }
     }
 
     body.querySelectorAll('.luke-tile').forEach(function (t) {
@@ -237,6 +262,7 @@
     });
     document.getElementById('lukeNext').addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(lukeTimer);
       newLukeRound();
       renderLuke(body);
     });
@@ -299,7 +325,7 @@
     body.innerHTML =
       '<div class="panel pattern-panel">' +
       '  <div class="pattern-top">' +
-      '    <button class="btn soft round" id="patHear" aria-label="다시 보기">🔊</button>' +
+      '    <button class="btn soft round mini" id="patHear" aria-label="다시 보기">🔊</button>' +
       '    <div class="pat-dots" aria-hidden="true">' + goalDots('pattern', solvedCount) + '</div>' +
       '  </div>' +
       '  <div class="pattern-seq">' +
@@ -331,15 +357,16 @@
           L.patternSolved = tid;
           App.sfx('pop');
           App.speak(p.answer.name, 'ko-KR', { rate: 0.85 });
-          App.award('logic', 'pattern', p.id);
+          const res = App.award('logic', 'pattern', p.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔮'] });
           renderPattern(body);
           clearTimeout(patTimer);
+          if (App.journey(res, QUEST_MS)) return;
           patTimer = setTimeout(function () {
-            if (L.sub !== 'pattern' || !document.getElementById('logicBody')) return;
+            if (!alive() || L.sub !== 'pattern') return;
             newPattern();
             renderPattern(body);
-          }, 1100);
+          }, AUTO_MS);
         } else {
           App.sfx('wrong');
           if (L.patternWrong.indexOf(tid) === -1) L.patternWrong.push(tid);
@@ -390,15 +417,23 @@
       '    </div>' +
       '    <div class="sb-info" id="lgShapeInfo">🧩 ' + filledCount + ' / ' + total + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="btn soft round" id="lgShapeReset" aria-label="다시">🔄</button>' +
+      '      <button class="btn soft round mini" id="lgShapeReset" aria-label="다시">🔄</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
     if (done && !L.shapesAwarded) {
       L.shapesAwarded = true;
-      App.award('logic', 'shapes', 'shapeboard-' + key);
+      const res = App.award('logic', 'shapes', 'shapeboard-' + key);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🔺'] });
+      clearTimeout(shapesTimer);
+      if (!App.journey(res, QUEST_MS + 100)) {
+        shapesTimer = setTimeout(function () {
+          if (!alive() || L.sub !== 'shapes') return;
+          L.shapesFilled = {}; L.shapesAwarded = false;
+          renderShapeBoard(body);
+        }, AUTO_MS + 300);
+      }
     }
 
     body.querySelectorAll('.shape-btn').forEach(function (b) {
@@ -426,6 +461,7 @@
     });
     document.getElementById('lgShapeReset').addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(shapesTimer);
       L.shapesFilled = {}; L.shapesAwarded = false;
       renderShapeBoard(body);
     });
@@ -472,15 +508,16 @@
           o.solved = true;
           App.sfx('pop');
           App.speak('찾았다!', 'ko-KR', { rate: 0.85 });
-          App.award('logic', 'odd', o.id);
+          const res = App.award('logic', 'odd', o.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔍'] });
           renderOdd(body);
           clearTimeout(oddTimer);
+          if (App.journey(res, QUEST_MS)) return;
           oddTimer = setTimeout(function () {
-            if (L.sub !== 'odd' || !document.getElementById('logicBody')) return;
+            if (!alive() || L.sub !== 'odd') return;
             L.odd = null;
             renderOdd(body);
-          }, 1050);
+          }, AUTO_MS);
         } else {
           App.sfx('wrong');
           if (L.oddWrong.indexOf(idx) === -1) L.oddWrong.push(idx);
@@ -522,7 +559,7 @@
       '  <div class="memory-top">' +
       '    <div class="mem-dots" aria-hidden="true">' + dots.join('') + '</div>' +
       '    ' + (allMatched ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
-      '    <button class="btn soft round" id="memReset" aria-label="새로 섞기">🔄</button>' +
+      '    <button class="btn soft round mini" id="memReset" aria-label="새로 섞기">🔄</button>' +
       '  </div>' +
       '  <div class="mem-grid">' +
       g.deck.map(function (c, i) {
@@ -537,8 +574,16 @@
 
     if (allMatched && !L.memoryAwarded) {
       L.memoryAwarded = true;
-      App.award('logic', 'memory', g.id);
+      const res = App.award('logic', 'memory', g.id);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🧠'] });
+      clearTimeout(memTimer);
+      if (!App.journey(res, QUEST_MS + 200)) {
+        memTimer = setTimeout(function () {
+          if (!alive() || L.sub !== 'memory') return;
+          newMemory();
+          renderMemory(body);
+        }, AUTO_MS + 450);
+      }
     }
 
     body.querySelectorAll('.mem-card').forEach(function (c) {
@@ -565,7 +610,7 @@
               L.memoryOpen = [];
               L.memoryLock = false;
               App.sfx('wrong');
-              if (L.sub === 'memory' && document.getElementById('logicBody')) renderMemory(body);
+              if (L.sub === 'memory' && alive()) renderMemory(body);
             }, 850);
           }
         } else {
@@ -576,6 +621,7 @@
     const reset = document.getElementById('memReset');
     if (reset) reset.addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(memTimer);
       newMemory();
       renderMemory(body);
     });

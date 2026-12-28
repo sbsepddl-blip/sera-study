@@ -1,4 +1,4 @@
-/* 🦄 서연이 유니콘 공부 — 영어 놀이 (초직관 UI: 파닉스 · 말하기 · 듣기 · 대화) */
+/* 🦄 서연이 유니콘 공부 v2 — 영어 놀이 (파닉스 · 말하기 · 듣기 · 대화 + 자동 다음!) */
 (function () {
   'use strict';
   const App = window.App, D = window.SSData, Views = window.Views;
@@ -9,17 +9,21 @@
     { k: 'quiz', ic: '👂', l: '듣기' },
     { k: 'dialogue', ic: '💬', l: '대화' }
   ];
+  const AUTO_MS = 1000;
+  const QUEST_MS = 1100;
 
   const E = {
     sub: 'phonics', week: null,
+    phonicsIdx: 0,
     speakIdx: 0, heard: {},
     q: null, qWrong: [],
-    dlgIdx: 0, dlgStep: 0, dlgAnswers: [], dlgWrong: [], dlgFinished: false
+    dlgIdx: 0, dlgStep: 0, dlgAnswers: [], dlgWrong: [], dlgFinished: false, dlgSpokenAt: null
   };
-  let quizTimer = null, speakTimer = null;
+  let quizTimer = null, speakTimer = null, phonicsTimer = null, dlgTimer = null;
 
-  function ed() { return App.weekData().english; }
+  function ed() { return App.levelData().english; }
   function W(word) { return D.WORDS[word] || { word: word, ko: '', emoji: '🔤' }; }
+  function alive() { return App.tab === 'english' && !!document.getElementById('englishBody'); }
 
   function bump(el) {
     if (!el) return;
@@ -35,13 +39,30 @@
     setTimeout(function () { el.classList.remove('nudge'); }, 600);
   }
 
-  function render(root) {
-    if (E.week !== App.state.week) {
-      E.week = App.state.week;
-      E.sub = 'phonics'; E.speakIdx = 0; E.heard = {};
-      E.q = null; E.qWrong = [];
-      E.dlgIdx = 0; E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false;
+  function applyPending() {
+    const p = App.pendingFor('english');
+    if (!p) return;
+    App.consumePending();
+    if (p.sub) E.sub = p.sub;
+    if (p.sub === 'phonics' && p.item) {
+      const i = ed().letters.findIndex(function (l) { return l.letter === p.item; });
+      if (i >= 0) E.phonicsIdx = i;
+    } else if (p.sub === 'speak' && p.item) {
+      const i = ed().words.indexOf(p.item);
+      if (i >= 0) E.speakIdx = i;
+    } else if (p.sub === 'dialogue') {
+      E.dlgIdx = 0; E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
     }
+  }
+
+  function render(root) {
+    if (E.week !== App.state.lv) {
+      E.week = App.state.lv;
+      E.sub = 'phonics'; E.phonicsIdx = 0; E.speakIdx = 0; E.heard = {};
+      E.q = null; E.qWrong = [];
+      E.dlgIdx = 0; E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
+    }
+    applyPending();
     root.innerHTML =
       '<section class="area-view area-english" data-area="english">' +
       '  <div class="area-head">' +
@@ -75,7 +96,14 @@
   }
 
   function renderSub() {
-    clearTimeout(quizTimer); clearTimeout(speakTimer);
+    clearTimeout(quizTimer); clearTimeout(speakTimer); clearTimeout(phonicsTimer); clearTimeout(dlgTimer);
+    /* 끝난 문제·대화로 다시 들어오면 다음으로 (자동 넘김 중에 나갔던 경우) */
+    if (E.sub === 'quiz' && E.qSolved) { E.q = null; E.qSolved = false; }
+    if (E.sub === 'dialogue' && E.dlgFinished) {
+      const n = (ed().dialogues || []).length || 1;
+      E.dlgIdx = (E.dlgIdx + 1) % n;
+      E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
+    }
     const body = document.getElementById('englishBody');
     if (!body) return;
     body.className = 'area-body sub-' + E.sub;
@@ -86,19 +114,20 @@
   }
 
   function quizGoal() {
-    const m = App.missions('english').filter(function (x) { return x.key === 'quiz'; })[0];
-    return m ? m.goal : 2;
+    const list = App.levelQuests().filter(function (q) { return q.sub === 'quiz'; });
+    return Math.max(1, list.length);
   }
 
   /* ================= 파닉스 ================= */
   function renderPhonics(body) {
     const data = ed();
     const done = App.doneList('english', 'phonics');
+    if (E.phonicsIdx >= data.letters.length) E.phonicsIdx = 0;
     body.innerHTML =
       '<div class="panel phonics-panel">' +
       '  <div class="phonics-grid">' +
-      data.letters.map(function (l) {
-        return '<button class="phonics-card' + (done.indexOf(l.letter) !== -1 ? ' done' : '') + '" data-letter="' + l.letter + '" aria-label="' + l.letter + ' ' + l.word + '">' +
+      data.letters.map(function (l, i) {
+        return '<button class="phonics-card' + (done.indexOf(l.letter) !== -1 ? ' done' : '') + (i === E.phonicsIdx ? ' cur' : '') + '" data-letter="' + l.letter + '" aria-label="' + l.letter + ' ' + l.word + '">' +
           '<span class="pc-letter">' + l.letter + '</span>' +
           '<span class="pc-sound">' + l.sound + '</span>' +
           '<span class="pc-emoji">' + l.emoji + '</span>' +
@@ -113,12 +142,21 @@
     body.querySelectorAll('.phonics-card').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const letter = btn.getAttribute('data-letter');
-        const l = data.letters.find(function (x) { return x.letter === letter; });
+        const idx = data.letters.findIndex(function (x) { return x.letter === letter; });
+        const l = data.letters[idx];
         if (!l) return;
+        E.phonicsIdx = idx;
         bump(btn);
         App.speak(l.say + ', ' + l.say + ', ' + l.word, 'en-US', { rate: 0.72, pitch: 1.05 });
-        App.award('english', 'phonics', l.letter);
+        const res = App.award('english', 'phonics', l.letter);
         btn.classList.add('done');
+        clearTimeout(phonicsTimer);
+        if (App.journey(res, QUEST_MS)) return;
+        phonicsTimer = setTimeout(function () {
+          if (!alive() || E.sub !== 'phonics') return;
+          E.phonicsIdx = (E.phonicsIdx + 1) % data.letters.length;
+          renderPhonics(body);
+        }, AUTO_MS);
       });
     });
   }
@@ -165,16 +203,17 @@
       }
       bump(doneBtn);
       App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
-      App.award('english', 'speak', wordKey);
+      const res = App.award('english', 'speak', wordKey);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '🔤'] });
       const dots = body.querySelectorAll('.rdot');
       if (dots[E.speakIdx]) dots[E.speakIdx].classList.add('done');
       clearTimeout(speakTimer);
+      if (App.journey(res, QUEST_MS)) return;
       speakTimer = setTimeout(function () {
-        if (E.sub !== 'speak' || !document.getElementById('englishBody')) return;
+        if (!alive() || E.sub !== 'speak') return;
         E.speakIdx = (E.speakIdx + 1) % words.length;
         renderSpeak(body);
-      }, 1000);
+      }, AUTO_MS);
     });
   }
 
@@ -191,6 +230,7 @@
     const opts = App.shuffle([word].concat(others.slice(0, 2)));
     E.q = { word: word, options: opts };
     E.qWrong = [];
+    E.qSolved = false;
   }
 
   function renderQuiz(body) {
@@ -230,13 +270,15 @@
         if (opt === q.word) {
           App.sfx('pop');
           btn.classList.add('correct');
+          E.qSolved = true;
           body.querySelectorAll('.quiz-opt').forEach(function (x) { x.disabled = true; });
           App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
-          App.award('english', 'quiz', q.word);
+          const res = App.award('english', 'quiz', q.word);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔤'] });
           clearTimeout(quizTimer);
+          if (App.journey(res, QUEST_MS + 50)) return;
           quizTimer = setTimeout(function () {
-            if (E.sub !== 'quiz' || !document.getElementById('englishBody')) return;
+            if (!alive() || E.sub !== 'quiz') return;
             E.q = null;
             renderQuiz(body);
             if (E.q) App.speak(W(E.q.word).word, 'en-US', { rate: 0.7, pitch: 1.05 });
@@ -260,7 +302,7 @@
     }
   }
 
-  /* ================= 대화 ================= */
+  /* ================= 대화 (유니콘 말 → 자동으로 내 차례 / 내 차례 답하면 다음 대화로 자동!) ================= */
   function renderDialogue(body) {
     const data = ed();
     const list = data.dialogues || [];
@@ -311,7 +353,7 @@
         return '<button class="dlg-chip' + (i === E.dlgIdx ? ' active' : '') + '" data-dlg="' + i + '" aria-label="' + (i + 1) + '번 대화">' + (i + 1) + '</button>';
       }).join('') +
       '    </div>' +
-      (E.dlgFinished ? '<button class="btn primary ready" id="dlgNext" aria-label="다음 대화">▶</button>' : '') +
+      (E.dlgFinished ? '<button class="btn soft round mini" id="dlgNext" aria-label="다음 대화">▶</button>' : '') +
       '  </div>' +
       '  <div class="dlg-chat" id="dlgChat">' + chat + '</div>' +
       '  <div class="dlg-foot">' +
@@ -321,13 +363,18 @@
       '  </div>' +
       '</div>';
 
+    function speakUni() {
+      const st = steps[Math.min(E.dlgStep, steps.length - 1)];
+      if (st && st.who === 'uni') App.speak(st.speak || st.text, 'en-US', { rate: 0.72, pitch: 1.05 });
+    }
+
     body.querySelectorAll('.dlg-chip').forEach(function (c) {
       c.addEventListener('click', function () {
         App.sfx('tap');
+        clearTimeout(dlgTimer);
         E.dlgIdx = parseInt(c.getAttribute('data-dlg'), 10) || 0;
-        E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false;
+        E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
         renderDialogue(body);
-        speakUni();
       });
     });
     body.querySelectorAll('[data-hear]').forEach(function (h) {
@@ -340,16 +387,17 @@
     if (cont) cont.addEventListener('click', function () {
       if (!cur || cur.who !== 'uni') return;
       App.sfx('tap');
+      clearTimeout(dlgTimer);
       E.dlgStep++;
       renderDialogue(body);
     });
     const nxt = document.getElementById('dlgNext');
     if (nxt) nxt.addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(dlgTimer);
       E.dlgIdx = (E.dlgIdx + 1) % list.length;
-      E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false;
+      E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
       renderDialogue(body);
-      speakUni();
     });
 
     body.querySelectorAll('.dlg-opt').forEach(function (btn) {
@@ -364,17 +412,19 @@
           E.dlgStep++;
           if (E.dlgStep >= steps.length) {
             E.dlgFinished = true;
-            App.award('english', 'dialogue', dlg.id);
+            const res = App.award('english', 'dialogue', dlg.id);
             App.confetti(22, { emojis: ['✨', '⭐', '💜', '💬'] });
             renderDialogue(body);
+            clearTimeout(dlgTimer);
+            if (App.journey(res, QUEST_MS + 150)) return;
+            dlgTimer = setTimeout(function () {
+              if (!alive() || E.sub !== 'dialogue') return;
+              E.dlgIdx = (E.dlgIdx + 1) % list.length;
+              E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
+              renderDialogue(body);
+            }, AUTO_MS + 350);
           } else {
             renderDialogue(body);
-            const nextStep = steps[E.dlgStep];
-            if (nextStep && nextStep.who === 'uni') {
-              setTimeout(function () {
-                if (E.sub === 'dialogue' && document.getElementById('dlgChat')) App.speak(nextStep.speak || nextStep.text, 'en-US', { rate: 0.72, pitch: 1.05 });
-              }, 650);
-            }
           }
         } else {
           App.sfx('wrong');
@@ -386,18 +436,27 @@
       });
     });
 
-    function speakUni() {
-      const st = steps[Math.min(E.dlgStep, steps.length - 1)];
-      if (st && st.who === 'uni') App.speak(st.speak || st.text, 'en-US', { rate: 0.72, pitch: 1.05 });
-    }
-    if (!E.dlgSpokenAt || E.dlgSpokenAt !== E.dlgIdx + ':' + E.dlgStep + ':' + E.week) {
-      E.dlgSpokenAt = E.dlgIdx + ':' + E.dlgStep + ':' + E.week;
-      if (cur && cur.who === 'uni' && E.dlgStep === 0) {
+    /* 유니콘 차례 → 🔊 말하고 잠시 뒤 자동으로 아이 차례(또는 다음 대화)로 넘어감 */
+    if (cur && cur.who === 'uni' && !E.dlgFinished) {
+      const key = E.dlgIdx + ':' + E.dlgStep + ':' + App.state.lv + ':' + (E.dlgFinished ? 'f' : 'n');
+      if (E.dlgSpokenAt !== key) {
+        E.dlgSpokenAt = key;
         const t = setTimeout(function () {
-          if (E.sub === 'dialogue' && document.getElementById('dlgChat')) speakUni();
-        }, 320);
+          if (!alive() || E.sub !== 'dialogue') return;
+          speakUni();
+        }, E.dlgStep === 0 ? 320 : 180);
         quizTimer = t;
       }
+      const text = cur.speak || cur.text || '';
+      const wait = Math.min(3000, 1300 + text.length * 75);
+      clearTimeout(dlgTimer);
+      dlgTimer = setTimeout(function () {
+        if (!alive() || E.sub !== 'dialogue') return;
+        if (!E.dlgFinished && E.dlgStep + 1 < steps.length) {
+          E.dlgStep++;
+          renderDialogue(body);
+        }
+      }, wait);
     }
   }
 

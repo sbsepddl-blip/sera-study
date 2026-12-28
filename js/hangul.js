@@ -1,21 +1,23 @@
-/* 🦄 서연이 유니콘 공부 — 한글 놀이 (초직관 UI: 소리 · 조합 · 쓰기 · 읽기) */
+/* 🦄 서연이 유니콘 공부 v2 — 한글 놀이 (소리 · 조합 · 쓰기 · 읽기 + 자동 다음!) */
 (function () {
   'use strict';
   const App = window.App, Views = window.Views;
 
   const CONS_SAY = { 'ㄱ': '그', 'ㄴ': '느', 'ㄷ': '드', 'ㄹ': '르', 'ㅁ': '므', 'ㅂ': '브', 'ㅅ': '스', 'ㅇ': '응', 'ㅈ': '즈', 'ㅊ': '츠', 'ㅋ': '크', 'ㅌ': '트', 'ㅍ': '프', 'ㅎ': '흐' };
   const VOW_SAY = { 'ㅏ': '아', 'ㅓ': '어', 'ㅗ': '오', 'ㅜ': '우', 'ㅡ': '으', 'ㅣ': '이', 'ㅕ': '여' };
+  const AUTO_MS = 1000;      /* 같은 활동 안에서 다음 문제로 자동 넘김 */
+  const QUEST_MS = 1100;     /* 퀘스트 완료 → 반짝 후 다음 퀘스트로 */
 
   const H = {
     sub: 'combo',
     week: null,
+    soundIdx: 0,
     comboIdx: 0, comboSel: { c: false, v: false }, comboMerged: false,
     traceIdx: 0, pen: 'purple',
     readIdx: 0, heard: {}
   };
   let traceRO = null;
-  let mergeTimer = null;
-  let readTimer = null;
+  let mergeTimer = null, readTimer = null, soundTimer = null, comboAutoTimer = null, traceTimer = null;
 
   const SUBS = [
     { k: 'sound', ic: '🔊', l: '소리' },
@@ -24,7 +26,7 @@
     { k: 'read', ic: '📖', l: '읽기' }
   ];
 
-  function hg() { return App.weekData().hangul; }
+  function hg() { return App.levelData().hangul; }
 
   function traceItems() {
     const combos = hg().combos || [];
@@ -50,14 +52,38 @@
     el.classList.add('nudge');
     setTimeout(function () { el.classList.remove('nudge'); }, 600);
   }
+  function alive() { return App.tab === 'hangul' && !!document.getElementById('hangulBody'); }
+
+  /* 퀘스트에서 넘어온 목표(아이템/활동)를 그 화면에 세팅 */
+  function applyPending() {
+    const p = App.pendingFor('hangul');
+    if (!p) return;
+    App.consumePending();
+    if (p.sub) H.sub = p.sub;
+    if (p.sub === 'sound' && p.item) {
+      const i = hg().sounds.findIndex(function (s) { return s.char === p.item; });
+      if (i >= 0) H.soundIdx = i;
+    } else if (p.sub === 'combo' && p.item) {
+      const i = hg().combos.findIndex(function (c) { return c.result === p.item; });
+      if (i >= 0) { H.comboIdx = i; H.comboSel = { c: false, v: false }; H.comboMerged = false; }
+    } else if (p.sub === 'trace' && p.item) {
+      const i = traceItems().findIndex(function (t) { return t.char === p.item; });
+      if (i >= 0) H.traceIdx = i;
+    } else if (p.sub === 'read' && p.item) {
+      const i = hg().read.findIndex(function (t) { return t.text === p.item; });
+      if (i >= 0) H.readIdx = i;
+    }
+  }
 
   function render(root) {
-    if (H.week !== App.state.week) {
-      H.week = App.state.week;
+    if (H.week !== App.state.lv) {
+      H.week = App.state.lv;
+      H.sub = 'combo';
+      H.soundIdx = 0;
       H.comboIdx = 0; H.comboSel = { c: false, v: false }; H.comboMerged = false;
       H.traceIdx = 0; H.readIdx = 0; H.heard = {};
     }
-    const w = App.weekData();
+    applyPending();
     root.innerHTML =
       '<section class="area-view area-hangul" data-area="hangul">' +
       '  <div class="area-head">' +
@@ -94,7 +120,12 @@
 
   function renderSub() {
     if (traceRO) { try { traceRO.disconnect(); } catch (e) { } traceRO = null; }
-    clearTimeout(mergeTimer); clearTimeout(readTimer);
+    clearTimeout(mergeTimer); clearTimeout(readTimer); clearTimeout(soundTimer); clearTimeout(comboAutoTimer); clearTimeout(traceTimer);
+    /* 끝난 판으로 다시 들어오면 새 판으로 (자동 넘김 중에 나갔던 경우) */
+    if (H.sub === 'combo' && H.comboMerged) {
+      H.comboIdx = (H.comboIdx + 1) % hg().combos.length;
+      H.comboSel = { c: false, v: false }; H.comboMerged = false;
+    }
     const body = bodyEl();
     if (!body) return;
     body.className = 'area-body sub-' + H.sub;
@@ -108,11 +139,12 @@
   function renderSound(body) {
     const data = hg();
     const done = App.doneList('hangul', 'sound');
+    if (H.soundIdx >= data.sounds.length) H.soundIdx = 0;
     body.innerHTML =
       '<div class="panel sound-panel">' +
       '  <div class="sound-grid">' +
-      data.sounds.map(function (s) {
-        return '<button class="sound-card' + (s.type === 'v' ? ' is-vowel' : '') + (done.indexOf(s.char) !== -1 ? ' done' : '') + '" data-char="' + s.char + '" aria-label="' + s.char + ' ' + s.word + ' 소리">' +
+      data.sounds.map(function (s, i) {
+        return '<button class="sound-card' + (s.type === 'v' ? ' is-vowel' : '') + (done.indexOf(s.char) !== -1 ? ' done' : '') + (i === H.soundIdx ? ' cur' : '') + '" data-char="' + s.char + '" aria-label="' + s.char + ' ' + s.word + ' 소리">' +
           '<span class="sc-char">' + s.char + '</span>' +
           '<span class="sc-say">' + s.say + '</span>' +
           '<span class="sc-word"><span class="sc-emoji">' + s.emoji + '</span>' + s.word + '</span>' +
@@ -124,12 +156,21 @@
     body.querySelectorAll('.sound-card').forEach(function (btn) {
       btn.addEventListener('click', function () {
         const ch = btn.getAttribute('data-char');
-        const s = data.sounds.find(function (x) { return x.char === ch; });
+        const idx = data.sounds.findIndex(function (x) { return x.char === ch; });
+        const s = data.sounds[idx];
         if (!s) return;
+        H.soundIdx = idx;
         bump(btn);
         App.speak(s.say + ', ' + s.word, 'ko-KR', { rate: 0.82 });
-        App.award('hangul', 'sound', ch);
+        const res = App.award('hangul', 'sound', ch);
         btn.classList.add('done');
+        clearTimeout(soundTimer);
+        if (App.journey(res, QUEST_MS)) return;
+        soundTimer = setTimeout(function () {
+          if (!alive() || H.sub !== 'sound') return;
+          H.soundIdx = (H.soundIdx + 1) % data.sounds.length;
+          renderSound(body);
+        }, AUTO_MS);
       });
     });
   }
@@ -156,9 +197,10 @@
       '  </div>' +
       '  <div class="combo-guide' + (H.comboMerged ? ' ok' : '') + '" aria-hidden="true">' + (H.comboMerged ? '🎉' : '👆👆') + '</div>' +
       '  <div class="combo-actions">' +
-      '    <button class="btn round" id="comboAgain" aria-label="다시">🔄</button>' +
-      '    <button class="btn round" id="comboHear" aria-label="듣기"' + (H.comboMerged ? '' : ' disabled') + '>🔊</button>' +
-      '    <button class="btn primary" id="comboNext" aria-label="다음 글자">▶</button>' +
+      '    <button class="btn soft round mini" id="comboPrev" aria-label="이전 글자">◀</button>' +
+      '    <button class="btn soft round mini" id="comboAgain" aria-label="다시">🔄</button>' +
+      '    <button class="btn soft round mini" id="comboHear" aria-label="듣기"' + (H.comboMerged ? '' : ' disabled') + '>🔊</button>' +
+      '    <button class="btn soft round mini" id="comboNext" aria-label="다음 글자">▶</button>' +
       '  </div>' +
       '</div>';
 
@@ -177,12 +219,21 @@
       if (H.comboSel.c && H.comboSel.v) {
         clearTimeout(mergeTimer);
         mergeTimer = setTimeout(function () {
+          if (!alive() || H.sub !== 'combo') return;
           H.comboMerged = true;
           App.sfx('pop');
           App.speak(cur.result, 'ko-KR', { rate: 0.78 });
-          App.award('hangul', 'combo', cur.result);
+          const res = App.award('hangul', 'combo', cur.result);
           App.confetti(14, { emojis: ['✨', '💜', '⭐'] });
           renderCombo(body);
+          clearTimeout(comboAutoTimer);
+          if (App.journey(res, QUEST_MS)) return;
+          comboAutoTimer = setTimeout(function () {
+            if (!alive() || H.sub !== 'combo') return;
+            H.comboIdx = (H.comboIdx + 1) % combos.length;
+            H.comboSel = { c: false, v: false }; H.comboMerged = false;
+            renderCombo(body);
+          }, AUTO_MS + 100);
         }, 380);
       }
     }
@@ -193,15 +244,25 @@
       chip.addEventListener('click', function () {
         const idx = parseInt(chip.getAttribute('data-idx'), 10) || 0;
         App.sfx('tap');
+        clearTimeout(comboAutoTimer);
         H.comboIdx = idx; H.comboSel = { c: false, v: false }; H.comboMerged = false;
         renderCombo(body);
         const cc = hg().combos[idx];
         if (cc) App.speak(cc.result, 'ko-KR', { rate: 0.8 });
       });
     });
+    const prev = document.getElementById('comboPrev');
+    if (prev) prev.addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(comboAutoTimer);
+      H.comboIdx = (H.comboIdx - 1 + combos.length) % combos.length;
+      H.comboSel = { c: false, v: false }; H.comboMerged = false;
+      renderCombo(body);
+    });
     const again = document.getElementById('comboAgain');
     if (again) again.addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(comboAutoTimer);
       H.comboSel = { c: false, v: false }; H.comboMerged = false;
       renderCombo(body);
     });
@@ -213,13 +274,14 @@
     const next = document.getElementById('comboNext');
     if (next) next.addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(comboAutoTimer);
       H.comboIdx = (H.comboIdx + 1) % combos.length;
       H.comboSel = { c: false, v: false }; H.comboMerged = false;
       renderCombo(body);
     });
   }
 
-  /* ================= 따라쓰기 (초심플: 큰 색 동그라미 · 🗑️ · ✓ · ▶) ================= */
+  /* ================= 따라쓰기 (큰 색 동그라미 · ◀ · 🗑️ · ✓ · ▶) ================= */
   function renderTrace(body) {
     const items = traceItems();
     if (H.traceIdx >= items.length) H.traceIdx = 0;
@@ -238,7 +300,7 @@
       '  <div class="trace-side panel">' +
       '    <div class="trace-topline">' +
       '      <span class="trace-parts">' + cur.char + ' <b>=</b> ' + App.esc(cur.parts) + '</span>' +
-      '      <button class="btn round" id="traceHear" aria-label="소리">🔊</button>' +
+      '      <button class="btn round mini" id="traceHear" aria-label="소리">🔊</button>' +
       '    </div>' +
       '    <div class="trace-chips">' +
       items.map(function (it, i) {
@@ -252,9 +314,10 @@
       }).join('') +
       '    </div>' +
       '    <div class="trace-actions">' +
-      '      <button class="btn round big" id="traceClear" aria-label="지우기">🗑️</button>' +
+      '      <button class="btn soft round mini" id="tracePrev" aria-label="이전 글자">◀</button>' +
+      '      <button class="btn soft round mini" id="traceClear" aria-label="지우기">🗑️</button>' +
       '      <button class="btn primary big check" id="traceCheck" aria-label="다 썼어요">✓</button>' +
-      '      <button class="btn round big" id="traceNext" aria-label="다음 글자">▶</button>' +
+      '      <button class="btn soft round mini" id="traceNext" aria-label="다음 글자">▶</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
@@ -407,6 +470,7 @@
       b.addEventListener('click', function () {
         const idx = parseInt(b.getAttribute('data-idx'), 10) || 0;
         App.sfx('tap');
+        clearTimeout(traceTimer);
         H.traceIdx = idx;
         renderTrace(body);
       });
@@ -439,21 +503,36 @@
         return;
       }
       toastEl.classList.remove('show');
-      App.award('hangul', 'trace', cur.char);
+      const res = App.award('hangul', 'trace', cur.char);
       successEl.classList.add('show');
       App.confetti(18, { emojis: ['✨', '⭐', '💜', '✏️'] });
       const chip = body.querySelector('.trace-chip[data-idx="' + H.traceIdx + '"]');
       if (chip) chip.classList.add('done');
+      clearTimeout(traceTimer);
+      if (App.journey(res, QUEST_MS + 50)) return;
+      traceTimer = setTimeout(function () {
+        if (!alive() || H.sub !== 'trace') return;
+        H.traceIdx = (H.traceIdx + 1) % items.length;
+        renderTrace(body);
+      }, AUTO_MS + 150);
+    });
+    const prevBtn = document.getElementById('tracePrev');
+    prevBtn.addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(traceTimer);
+      H.traceIdx = (H.traceIdx - 1 + items.length) % items.length;
+      renderTrace(body);
     });
     const nextBtn = document.getElementById('traceNext');
     nextBtn.addEventListener('click', function () {
       App.sfx('tap');
+      clearTimeout(traceTimer);
       H.traceIdx = (H.traceIdx + 1) % items.length;
       renderTrace(body);
     });
   }
 
-  /* ================= 따라 읽기 (초심플: 🔊 · ✓) ================= */
+  /* ================= 따라 읽기 (🔊 · ✓ → 자동 다음!) ================= */
   function renderRead(body) {
     const items = hg().read;
     if (H.readIdx >= items.length) H.readIdx = 0;
@@ -494,16 +573,17 @@
       }
       bump(doneBtn);
       App.speak(cur.text, 'ko-KR', { rate: 0.72 });
-      App.award('hangul', 'read', cur.text);
+      const res = App.award('hangul', 'read', cur.text);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '📖'] });
       const dots = body.querySelectorAll('.rdot');
       if (dots[H.readIdx]) dots[H.readIdx].classList.add('done');
       clearTimeout(readTimer);
+      if (App.journey(res, QUEST_MS)) return;
       readTimer = setTimeout(function () {
-        if (!document.getElementById('hangulBody') || H.sub !== 'read') return;
+        if (!alive() || H.sub !== 'read') return;
         H.readIdx = (H.readIdx + 1) % items.length;
         renderRead(body);
-      }, 1000);
+      }, AUTO_MS);
     });
   }
 

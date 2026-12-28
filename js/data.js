@@ -480,9 +480,73 @@
   ];
   const PATTERN_SHAPES = ['circle', 'square', 'triangle', 'star', 'heart', 'diamond'];
 
+  /* ================= v2: 유니콘 구름섬 퀘스트 (LV.1 ~ LV.4) ================= */
+  // LV = 기존 1~4주차 맞춤 진도(한글·숫자·영어·사고력)를 4영역 섞은 퀘스트 여정으로 재배치.
+  // item 이 있으면 그 항목을 하면 완료, 없으면(n) 그 활동을 n번 하면 완료. half=true 는 절반 모드(🍃)에 포함.
+  const LEVEL_META = {
+    1: { n: 1, icon: '📖', short: '한글 ㄱㄴㄷㄹ · 숫자 1~13 · 영어 A~D · 루크', full: 'LV.1 · 기초 스타트' },
+    2: { n: 2, icon: '🏰', short: '한글 ㅁㅂㅅㅇ · 숫자 14~16 · 영어 E~H · 도형', full: 'LV.2 · 모음·십몇 확장' },
+    3: { n: 3, icon: '☁️', short: '한글 ㅈㅊㅋㅌ · 숫자 17~20 · 영어 I~L · 짝맞추기', full: 'LV.3 · 자음 마무리·20 완성' },
+    4: { n: 4, icon: '👑', short: '한글 ㅍㅎ · 1~20 복습 · 영어 M~P · 총복습', full: 'LV.4 · 첫 문장·복습' }
+  };
+
+  const QUESTS = {
+    1: [
+      { id: 'L1-combo',    area: 'hangul',  sub: 'combo',    item: '가', icon: '🧩', label: 'ㄱ+ㅏ=가 조합', half: true },
+      { id: 'L1-blocks',   area: 'math',    sub: 'blocks',   item: '11', icon: '🧱', label: '11 블럭 (10+1)', half: true },
+      { id: 'L1-phonics',  area: 'english', sub: 'phonics',  item: 'A',  icon: '🔤', label: 'A 파닉스', half: true },
+      { id: 'L1-luke',     area: 'logic',   sub: 'luke',     item: null, n: 1, icon: '🧩', label: '루크 1판', half: true },
+      { id: 'L1-trace',    area: 'hangul',  sub: 'trace',    item: '가', icon: '✏️', label: '가 따라쓰기', half: true },
+      { id: 'L1-add',      area: 'math',    sub: 'add',      item: null, n: 1, icon: '➕', label: '5 안 더하기', half: false },
+      { id: 'L1-quiz',     area: 'english', sub: 'quiz',     item: null, n: 1, icon: '👂', label: '듣고 고르기', half: false },
+      { id: 'L1-pattern',  area: 'logic',   sub: 'pattern',  item: null, n: 1, icon: '🔴', label: '색깔 패턴', half: false },
+      { id: 'L1-read',     area: 'hangul',  sub: 'read',     item: '가', icon: '📖', label: '가 따라 읽기', half: false },
+      { id: 'L1-dialogue', area: 'english', sub: 'dialogue', item: null, n: 1, icon: '💬', label: 'Hello! 대화', half: false }
+    ],
+    2: [
+      { id: 'L2-combo',    area: 'hangul',  sub: 'combo',    item: '마',   icon: '🧩', label: 'ㅁ+ㅏ=마 조합', half: true },
+      { id: 'L2-blocks',   area: 'math',    sub: 'blocks',   item: '14',   icon: '🧱', label: '14 블럭 (10+4)', half: true },
+      { id: 'L2-phonics',  area: 'english', sub: 'phonics',  item: 'E',    icon: '🔤', label: 'E 파닉스', half: true },
+      { id: 'L2-luke',     area: 'logic',   sub: 'luke',     item: null, n: 1, icon: '🧩', label: '2×3 루크 1판', half: true },
+      { id: 'L2-trace',    area: 'hangul',  sub: 'trace',    item: '마',   icon: '✏️', label: '마 따라쓰기', half: false },
+      { id: 'L2-add',      area: 'math',    sub: 'add',      item: null, n: 1, icon: '➕', label: '10 안 더하기', half: false },
+      { id: 'L2-quiz',     area: 'english', sub: 'quiz',     item: null, n: 1, icon: '👂', label: '동물 듣고 고르기', half: false },
+      { id: 'L2-shapes',   area: 'logic',   sub: 'shapes',   item: null, n: 1, icon: '🔺', label: '도형 집 채우기', half: false },
+      { id: 'L2-read',     area: 'hangul',  sub: 'read',     item: '나무', icon: '📖', label: '나무 따라 읽기', half: true },
+      { id: 'L2-sub',      area: 'math',    sub: 'sub',      item: null, n: 1, icon: '➖', label: '10 안 빼기', half: false },
+      { id: 'L2-dialogue', area: 'english', sub: 'dialogue', item: null, n: 1, icon: '💬', label: "What's this? 대화", half: false }
+    ],
+    3: [
+      { id: 'L3-combo',    area: 'hangul',  sub: 'combo',    item: '자',     icon: '🧩', label: 'ㅈ+ㅏ=자 조합', half: true },
+      { id: 'L3-blocks',   area: 'math',    sub: 'blocks',   item: '17',     icon: '🧱', label: '17 블럭 (10+7)', half: true },
+      { id: 'L3-phonics',  area: 'english', sub: 'phonics',  item: 'I',      icon: '🔤', label: 'I 파닉스', half: true },
+      { id: 'L3-luke',     area: 'logic',   sub: 'luke',     item: null, n: 1, icon: '🧩', label: '3×2 루크 1판', half: true },
+      { id: 'L3-trace',    area: 'hangul',  sub: 'trace',    item: '서',     icon: '✏️', label: '내 이름 "서" 따라쓰기', half: true },
+      { id: 'L3-order',    area: 'math',    sub: 'order',    item: null, n: 1, icon: '🔢', label: '11~20 순서 맞추기', half: false },
+      { id: 'L3-dialogue', area: 'english', sub: 'dialogue', item: null, n: 1, icon: '💬', label: "It's a ~! 대화", half: false },
+      { id: 'L3-odd',      area: 'logic',   sub: 'odd',      item: null, n: 1, icon: '🔍', label: '다른 그림 찾기', half: false },
+      { id: 'L3-read',     area: 'hangul',  sub: 'read',     item: '기차',   icon: '📖', label: '기차 따라 읽기', half: false },
+      { id: 'L3-sub',      area: 'math',    sub: 'sub',      item: null, n: 1, icon: '➖', label: '10 안 빼기', half: false },
+      { id: 'L3-memory',   area: 'logic',   sub: 'memory',   item: null, n: 1, icon: '🧠', label: '기억 짝맞추기', half: false }
+    ],
+    4: [
+      { id: 'L4-combo',    area: 'hangul',  sub: 'combo',    item: '파',       icon: '🧩', label: 'ㅍ+ㅏ=파 조합', half: true },
+      { id: 'L4-blocks',   area: 'math',    sub: 'blocks',   item: '20',       icon: '🧱', label: '20 블럭 (10+10)', half: true },
+      { id: 'L4-phonics',  area: 'english', sub: 'phonics',  item: 'M',        icon: '🔤', label: 'M 파닉스', half: true },
+      { id: 'L4-luke',     area: 'logic',   sub: 'luke',     item: null, n: 1,  icon: '🧩', label: '루크 총복습 1판', half: true },
+      { id: 'L4-trace',    area: 'hangul',  sub: 'trace',    item: '파',       icon: '✏️', label: '파 따라쓰기', half: false },
+      { id: 'L4-skip',     area: 'math',    sub: 'skip',     item: null, n: 1,  icon: '🐰', label: '2씩 세기', half: false },
+      { id: 'L4-dialogue', area: 'english', sub: 'dialogue', item: null, n: 1,  icon: '💬', label: '2턴 인사 대화', half: false },
+      { id: 'L4-pattern',  area: 'logic',   sub: 'pattern',  item: null, n: 1,  icon: '🔴', label: '패턴 총복습', half: false },
+      { id: 'L4-read',     area: 'hangul',  sub: 'read',     item: '아기 토끼', icon: '📖', label: '아기 토끼 따라 읽기', half: true },
+      { id: 'L4-mshapes',  area: 'math',    sub: 'shapes',   item: null, n: 1,  icon: '🟦', label: '도형 블럭 집', half: false },
+      { id: 'L4-memory',   area: 'logic',   sub: 'memory',   item: null, n: 1,  icon: '🧠', label: '기억 짝맞추기', half: false }
+    ]
+  };
+
   window.SSData = {
     NUM_NATIVE, NUM_SINO, NUM_COLORS, PILLAR_COLOR,
     STICKERS, CROWN_STICKER, WORDS, WEEKS, SHAPE_BOARDS, BLOCK_BOARDS,
-    PATTERN_COLORS, PATTERN_SHAPES
+    PATTERN_COLORS, PATTERN_SHAPES, LEVEL_META, QUESTS
   };
 })();
