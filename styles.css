@@ -751,3 +751,60 @@ button { font-family: inherit; color: inherit; }
   .qm-spark.s3 { left: 90%; top: 42%; }
   .qm-spark.s4 { left: 46%; top: 22%; }
 }
+
+/* ================= v3: 듣고 따라하기 (큰 다시 듣기 · 따라했어요 · 과목 완료 카드) ================= */
+.focus-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 16px; }
+.focus-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; width: 100%; }
+.chip-btn { position: relative; min-width: 60px; height: 54px; padding: 0 12px; border-radius: 18px; border: 2px solid #E5D9FF; background: #fff; font-size: 28px; font-weight: 900; color: #6D28D9; cursor: pointer; }
+.chip-btn:active { transform: scale(.96); }
+.chip-btn.active { background: linear-gradient(135deg, #A78BFA, #E879F9); color: #fff; border-color: transparent; box-shadow: 0 6px 12px rgba(167, 139, 250, .35); }
+.chip-btn.done::after { content: '✓'; position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; background: #34D399; color: #fff; font-size: 13px; display: grid; place-items: center; }
+.chip-btn.is-vowel { background: #FFF3FA; border-color: #FBCFE8; color: #BE185D; }
+.chip-btn.is-vowel.active { background: linear-gradient(135deg, #F472B6, #FB7185); color: #fff; border-color: transparent; }
+.chip-btn.phonics-chip { font-size: 26px; color: #B45309; background: #FFF7DC; border-color: #FDE68A; }
+.chip-btn.phonics-chip.active { background: linear-gradient(135deg, #FBBF24, #F97316); color: #fff; border-color: transparent; }
+.focus-stage { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; max-width: 560px; padding: 10px 20px 16px; border-radius: 30px; border: 3px solid #fff; background: linear-gradient(180deg, #F3EAFF, #fff 70%); box-shadow: 0 8px 20px rgba(139, 92, 246, .1); }
+.focus-stage.sound-focus.is-vowel { background: linear-gradient(180deg, #FFE8F5, #fff 70%); }
+.focus-stage.phonics-focus { background: linear-gradient(180deg, #FFF0C4, #fff 70%); }
+.fs-char { font-size: 150px; font-weight: 900; line-height: 1; color: #6D28D9; letter-spacing: -.02em; }
+.sound-focus.is-vowel .fs-char { color: #BE185D; }
+.phonics-focus .fs-char { color: #B45309; font-size: 160px; }
+.fs-say { font-size: 26px; font-weight: 900; color: #C026D3; background: #FDF0FF; border-radius: 999px; padding: 2px 18px; }
+.phonics-focus .fs-say { color: #6D28D9; background: #F3EAFF; }
+.fs-word { display: flex; align-items: center; gap: 10px; font-size: 28px; font-weight: 900; color: #5B458F; }
+.fs-emoji { font-size: 56px; line-height: 1.15; }
+.fs-ko { font-size: 17px; font-weight: 800; color: #8B5CF6; }
+.focus-actions { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; }
+.focus-actions .done-btn { flex: 1 1 auto; max-width: 340px; }
+.done-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.replay-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 60px; padding: 0 24px; border-radius: 999px; border: 3px solid #C4B5FD; background: #fff; color: #5B21B6; font-size: 22px; font-weight: 900; cursor: pointer; box-shadow: 0 6px 14px rgba(139, 92, 246, .16); transition: transform .1s; white-space: nowrap; }
+.replay-btn:active { transform: scale(.96); }
+.replay-btn .rp-ic { font-size: 28px; line-height: 1; }
+.replay-btn.compact { min-height: 50px; padding: 0 16px; font-size: 17px; border-width: 2px; gap: 6px; box-shadow: 0 4px 10px rgba(139, 92, 246, .12); }
+.replay-btn.compact .rp-ic { font-size: 22px; }
+.read-actions { flex-wrap: wrap; justify-content: center; }
+.blocks-actions { flex-wrap: wrap; justify-content: center; }
+.blocks-actions .done-btn { flex: 1 1 auto; min-height: 60px; max-width: 240px; }
+.trace-topline .replay-btn.compact { padding: 0 12px; font-size: 15px; }
+.odd-top { gap: 8px; }
+.memory-top { gap: 8px; }
+.order-foot, .skip-head { gap: 10px; align-items: center; }
+.skip-head { justify-content: space-between; }
+
+/* 과목 완료 카드 */
+.area-done-modal { text-align: center; width: min(90vw, 440px); }
+.area-done-pop { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ad-emoji { font-size: 76px; line-height: 1.1; animation: popIn .5s cubic-bezier(.2, 1.6, .4, 1); }
+.ad-title { font-size: 34px; font-weight: 900; color: #4C3390; }
+.ad-sub { font-size: 21px; font-weight: 900; color: #8B5CF6; }
+.ad-ic { display: inline-grid; place-items: center; min-width: 44px; height: 34px; padding: 0 6px; border-radius: 10px; background: rgba(255, 255, 255, .28); font-size: 18px; font-weight: 900; vertical-align: middle; }
+.modal-cta.ad-home { background: #fff; color: #5B458F; border: 2px solid #E5D9FF; box-shadow: none; }
+
+@media (max-width: 860px) {
+  .fs-char { font-size: 120px; }
+  .phonics-focus .fs-char { font-size: 130px; }
+  .focus-stage { padding: 8px 14px 14px; }
+  .replay-btn { min-height: 56px; padding: 0 18px; font-size: 19px; }
+  .replay-btn.compact { min-height: 48px; padding: 0 12px; font-size: 15px; }
+  .done-btn { font-size: 19px; }
+}

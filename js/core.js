@@ -267,7 +267,90 @@
     if (f) f();
   }
 
-  /* ---------- 말하기 (TTS) ---------- */
+  /* ---------- 말하기: 내장 mp3 <audio> 우선 + speechSynthesis는 최후 폴백 ---------- */
+  const audioLog = App.audioLog = { played: [], falls: [], errors: [] };
+  let audioEl = null;
+  let audioUnlocked = false;
+  let chain = [], chainIdx = 0, chainActive = false, chainToken = 0;
+
+  function ensurePlayer() {
+    if (audioEl) return audioEl;
+    audioEl = document.getElementById('ssAudio');
+    if (!audioEl) {
+      audioEl = document.createElement('audio');
+      audioEl.id = 'ssAudio';
+      audioEl.setAttribute('preload', 'auto');
+      audioEl.setAttribute('playsinline', '');
+      document.body.appendChild(audioEl);
+    }
+    audioEl.addEventListener('ended', function () { nextInChain(chainToken); });
+    audioEl.addEventListener('error', function () {
+      const src = audioEl.getAttribute('src') || '';
+      audioLog.errors.push({ src: src, err: 'error' });
+      nextInChain(chainToken);
+    });
+    return audioEl;
+  }
+  function nextInChain(token) {
+    if (token !== chainToken) return;
+    if (chainIdx < chain.length) {
+      startFile(chain[chainIdx++], token);
+    } else {
+      chainActive = false; chain = []; chainIdx = 0;
+    }
+  }
+  function startFile(path, token) {
+    const el = ensurePlayer();
+    try { el.pause(); } catch (e) { /* noop */ }
+    el.src = path;
+    try { el.currentTime = 0; } catch (e) { /* noop */ }
+    let p = null;
+    try { p = el.play(); } catch (e) { audioLog.errors.push({ src: path, err: String(e) }); nextInChain(token); return; }
+    if (p && p.catch) p.catch(function (err) {
+      if (token !== chainToken) return; /* 다른 소리로 바뀐 뒤의 늦은 거절은 무시 */
+      audioLog.errors.push({ src: path, err: String(err && err.name ? err.name : err) });
+      chainActive = false; chain = []; chainIdx = 0;
+    });
+  }
+  function playChain(paths) {
+    chainToken++;
+    chain = paths.slice(); chainIdx = 0; chainActive = chain.length > 0;
+    if (chain.length) nextInChain(chainToken);
+  }
+  function stopAudio() {
+    chainToken++;
+    chain = []; chainIdx = 0; chainActive = false;
+    try { if (audioEl) audioEl.pause(); } catch (e) { /* noop */ }
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+  }
+  /* 첫 사용자 탭에서 오디오 잠금 해제 — 무음 조각을 한 번 재생해 두면 이후 타이머에서도 <audio>가 재생돼요 */
+  function unlockAudio() {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      if (chainActive) return;
+      const el = ensurePlayer();
+      el.src = window.SS_AUDIO_SILENCE || 'audio/silence.mp3';
+      const p = el.play();
+      if (p && p.then) p.then(function () {
+        try { if (!chainActive) { el.pause(); el.currentTime = 0; } } catch (e) { /* noop */ }
+      }).catch(function () { /* noop */ });
+    } catch (e) { /* noop */ }
+  }
+  function normText(t) { return String(t == null ? '' : t).trim().replace(/\s+/g, ' '); }
+  function audioPathFor(text) {
+    const A = window.SS_AUDIO || {};
+    const k = normText(text);
+    if (!k) return null;
+    if (A[k]) return A[k];
+    const lk = k.toLowerCase();
+    if (A[lk]) return A[lk];
+    const bare = k.replace(/[.!?]+$/g, '');
+    if (A[bare]) return A[bare];
+    return null;
+  }
+
+  /* speechSynthesis 폴백 (mp3가 없는 문장용 — 기기 WebView에 따라 소리가 안 날 수 있음) */
   let voices = [];
   function loadVoices() {
     try { voices = window.speechSynthesis ? window.speechSynthesis.getVoices() || [] : []; } catch (e) { voices = []; }
@@ -284,9 +367,8 @@
     const exact = list.find(function (v) { return String(v.lang).toLowerCase() === String(lang).toLowerCase(); });
     return exact || list[0];
   }
-  function speak(text, lang, opts) {
+  function ttsSpeak(text, lang, opts) {
     opts = opts || {};
-    if (!state.soundOn) return;
     if (!('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
@@ -300,6 +382,44 @@
       if (v) u.voice = v;
       synth.speak(u);
     } catch (e) { /* noop */ }
+  }
+  /* 텍스트 발음 — mp3 매핑이 있으면 <audio>로 재생, 없을 때만 TTS 폴백 */
+  function speak(text, lang, opts) {
+    if (!state.soundOn) return false;
+    const path = audioPathFor(text);
+    if (path) {
+      audioLog.played.push(normText(text));
+      if (audioLog.played.length > 400) audioLog.played.shift();
+      playChain([path]);
+      return true;
+    }
+    audioLog.falls.push(normText(text));
+    if (audioLog.falls.length > 200) audioLog.falls.shift();
+    ttsSpeak(text, lang, opts);
+    return false;
+  }
+  /* 여러 조각을 이어 재생 (예: "일" + "더하기" + "이" + "몇일까?") — 하나라도 mp3가 없으면 TTS 폴백 */
+  function speakSeq(texts, lang, opts) {
+    if (!state.soundOn) return false;
+    const paths = [];
+    let all = true;
+    texts.forEach(function (t) { const p = audioPathFor(t); if (p) paths.push(p); else all = false; });
+    if (all && paths.length) {
+      texts.forEach(function (t) { audioLog.played.push(normText(t)); });
+      playChain(paths);
+      return true;
+    }
+    return speak(texts.join(' '), lang, opts);
+  }
+  /* 칭찬 한마디 — 지금 재생 중인 소리가 끝난 뒤에 이어서 */
+  function praise() {
+    if (!state.soundOn) return;
+    const files = window.SS_AUDIO_PRAISE || [];
+    if (!files.length) return;
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+    const f = files[Math.floor(Math.random() * files.length)];
+    if (chainActive) { chain.push(f); }
+    else playChain([f]);
   }
 
   /* ---------- 컨페티 / 반짝 별 ---------- */
@@ -475,7 +595,7 @@
     return id;
   }
   function clearLater() { timers.forEach(function (id) { clearTimeout(id); }); timers.clear(); }
-  function beginNav() { gen++; clearLater(); }
+  function beginNav() { gen++; clearLater(); stopAudio(); }
 
   let pending = null;
   function pendingFor(area, sub) {
@@ -489,32 +609,91 @@
 
   function startQuest(q) {
     if (!q) return;
+    questMode = true;
     pending = { area: q.area, sub: q.sub, item: q.item || null, n: q.n || 1, id: q.id, lv: state.lv };
     if (App.go) App.go(q.area, { keepPending: true });
   }
-  function nextQuest(q) {
-    const vis = levelQuests(state.lv);
-    if (!vis.length) return null;
-    const idx = vis.findIndex(function (x) { return x.id === q.id; });
-    if (idx === -1) return vis.find(function (x) { return !questDone(x); }) || null;
-    for (let k = 1; k <= vis.length; k++) {
-      const cand = vis[(idx + k) % vis.length];
-      if (!questDone(cand)) return cand;
+  /* 과목 안에서만 다음 퀘스트 (한글 → 한글 → ... 절대 다른 과목으로 튀지 않음) */
+  function nextQuestInArea(area, qid, lv) {
+    lv = clampLv(lv || state.lv);
+    const list = levelQuests(lv).filter(function (q) { return q.area === area; });
+    if (!list.length) return null;
+    const idx = qid ? list.findIndex(function (x) { return x.id === qid; }) : -1;
+    for (let k = 1; k <= list.length; k++) {
+      const cand = list[(idx + k + list.length) % list.length];
+      if (cand && !questDoneIn(lv, cand)) return cand;
     }
     return null;
   }
-  /* 퀘스트 완료 → 잠깐 반짝(⭐) 뒤 자동으로 다음 퀘스트 / 레벨업 모달로 슝~ (퀘스트면 true) */
+  function firstQuestInArea(area, lv) {
+    lv = clampLv(lv || state.lv);
+    return levelQuests(lv).find(function (q) { return q.area === area && !questDoneIn(lv, q); }) || null;
+  }
+  function nextAreaWithQuests(afterArea, lv) {
+    lv = clampLv(lv || state.lv);
+    const i = AREAS.indexOf(afterArea);
+    for (let k = 1; k <= AREAS.length; k++) {
+      const a = AREAS[(i + k) % AREAS.length];
+      if (levelQuests(lv).some(function (q) { return q.area === a && !questDoneIn(lv, q); })) return a;
+    }
+    return null;
+  }
+  function nextQuest(q) {
+    /* 같은 과목의 안 깬 퀘스트를 먼저 — 없으면 과목 전환 카드에서 사용자가 누를 때만 넘어감 */
+    return nextQuestInArea(q.area, q.id, state.lv);
+  }
+
+  /* 과목 완료 카드 — "한글 끝! 이제 숫자 할까?" — 사용자가 눌러야만 다른 과목으로 넘어감 */
+  const AREA_ICON = { hangul: '가', math: '123', english: 'ABC', logic: '🧩' };
+  function showAreaComplete(area) {
+    const lv = state.lv;
+    const name = AREA_NAMES[area] || area;
+    const nextArea = nextAreaWithQuests(area, lv);
+    const nextName = nextArea ? (AREA_NAMES[nextArea] || nextArea) : '';
+    const html =
+      '<div class="area-done-pop">' +
+      '  <div class="ad-emoji">🎉</div>' +
+      '  <div class="ad-title">' + esc(name) + ' 끝!</div>' +
+      (nextArea
+        ? '  <div class="ad-sub">이제 ' + esc(nextName) + ' 할까?</div>' +
+          '  <button class="modal-cta" id="adNext"><span class="ad-ic">' + AREA_ICON[nextArea] + '</span> ' + esc(nextName) + ' 할래! ▶</button>'
+        : '  <div class="ad-sub">이 레벨을 다 했어요!</div>') +
+      '  <button class="modal-cta ad-home" id="adHome">🗺️ 섬으로 돌아가기</button>' +
+      '</div>';
+    openModal(html, { cls: 'area-done-modal', noBackdropClose: true });
+    sfx('unlock');
+    confetti(30, { emojis: ['🎉', '✨', '⭐', '💜', '🦄'] });
+    const nxt = document.getElementById('adNext');
+    if (nxt) nxt.addEventListener('click', function () {
+      sfx('tap'); closeModal();
+      const q = nextArea ? firstQuestInArea(nextArea, lv) : null;
+      if (q) startQuest(q);
+      else { setQuestMode(false); if (App.go) App.go('home'); }
+    });
+    const home = document.getElementById('adHome');
+    if (home) home.addEventListener('click', function () {
+      sfx('tap'); closeModal(); setQuestMode(false); if (App.go) App.go('home');
+    });
+  }
+
+  /* 퀘스트 완료 → 잠깐 반짝(⭐) 뒤 같은 과목 다음 퀘스트로 자동 전환.
+     같은 과목이 다 끝났으면 과목 완료 카드 → 사용자가 누를 때만 다른 과목으로. (퀘스트면 true)
+     과목 탭에서 자유 놀이 중이면(false) 화면 안의 문제들이 같은 과목 안에서 계속 자동으로 넘어감. */
+  let questMode = false;
+  function setQuestMode(on) { questMode = !!on; }
+  function isQuestMode() { return questMode; }
   function journey(res, delay) {
     if (!res || !res.quest) return false;
-    const wait = delay == null ? 1080 : delay;
+    if (!questMode) return false;
+    const wait = delay == null ? 1200 : delay;
     const g = gen;
     later(function () {
       afterModals(function () {
         if (g !== gen) return;
         if (res.levelUp) { showLevelUpModal(res.levelUp); return; }
-        const nq = nextQuest(res.quest);
-        if (nq) startQuest(nq);
-        else if (App.go) App.go('home');
+        const nq = nextQuestInArea(res.quest.area, res.quest.id, state.lv);
+        if (nq) { startQuest(nq); return; }
+        showAreaComplete(res.quest.area);
       }, g);
     }, wait);
     return true;
@@ -769,13 +948,18 @@
     questDone: questDone, questDoneIn: questDoneIn, levelProgress: levelProgress,
     isLevelOpen: isLevelOpen, isLevelCleared: isLevelCleared, playLevel: playLevel,
     count: count, doneList: doneList, record: record, award: award,
-    ensureAudio: ensureAudio, sfx: sfx, speak: speak, confetti: confetti, toast: toast, sparkleBurst: sparkleBurst,
+    ensureAudio: ensureAudio, sfx: sfx, speak: speak, speakSeq: speakSeq, praise: praise,
+    unlockAudio: unlockAudio, stopAudio: stopAudio, audioPathFor: audioPathFor,
+    confetti: confetti, toast: toast, sparkleBurst: sparkleBurst,
     openModal: openModal, closeModal: closeModal, showStickerModal: showStickerModal,
     showParentModal: showParentModal, showLevelUpModal: showLevelUpModal,
     setHalfMode: setHalfMode, resetProgress: resetProgress,
     refreshChrome: refreshChrome, refreshChips: refreshChips, chipsHTML: chipsHTML,
     later: later, beginNav: beginNav, pendingFor: pendingFor, consumePending: consumePending,
     clearPending: clearPending, startQuest: startQuest, journey: journey, nextQuest: nextQuest,
+    nextQuestInArea: nextQuestInArea, firstQuestInArea: firstQuestInArea, nextAreaWithQuests: nextAreaWithQuests,
+    setQuestMode: setQuestMode, isQuestMode: isQuestMode, showAreaComplete: showAreaComplete,
+    AREA_ICON: AREA_ICON,
     esc: esc, shuffle: shuffle, sample: sample, randInt: randInt, hashStr: hashStr,
     seeded: seeded, seededShuffle: seededShuffle, shapeSVG: shapeSVG,
     PENS: PENS, NUM_NATIVE: D.NUM_NATIVE, NUM_SINO: D.NUM_SINO

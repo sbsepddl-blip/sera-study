@@ -1,11 +1,12 @@
 /* 🦄 서연이 유니콘 공부 — 오프라인 캐시 서비스 워커 */
-const CACHE = 'seoyeon-unicorn-v2.0.0';
+const CACHE = 'seoyeon-unicorn-v3.0.0';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
   './js/data.js',
+  './js/audio.js',
   './js/core.js',
   './js/hangul.js',
   './js/math.js',

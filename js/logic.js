@@ -17,8 +17,9 @@
     ['⭐', '🌟'], ['🍦', '🍭'], ['🐟', '🐬'], ['🌸', '🌼'], ['⚽', '🏀'], ['🎈', '🎀']
   ];
   const MEMORY_EMOJIS = ['🦄', '🌈', '🐰', '🐱', '🍓', '⭐', '🎀', '🦋', '🌸', '🍭', '🐼', '🧁'];
-  const AUTO_MS = 1150;
+  const AUTO_MS = 1300;
   const QUEST_MS = 1250;
+  const AUTO_SPEAK_MS = 260;
 
   const L = {
     sub: 'luke', week: null,
@@ -29,6 +30,7 @@
     memory: null, memoryOpen: [], memoryLock: false, memoryAwarded: false
   };
   let patTimer = null, oddTimer = null, memTimer = null, lukeTimer = null, shapesTimer = null;
+  let speakT = null, introSub = null;
 
   function ld() { return App.levelData().logic; }
   function bump(el) {
@@ -38,6 +40,16 @@
     el.classList.add('bumped');
   }
   function alive() { return App.tab === 'logic' && !!document.getElementById('logicBody'); }
+  function stopSpeakT() { clearTimeout(speakT); speakT = null; }
+  function autoSpeak(sub, texts, lang) {
+    stopSpeakT();
+    speakT = setTimeout(function () {
+      speakT = null;
+      if (!alive() || L.sub !== sub) return;
+      if (Array.isArray(texts)) App.speakSeq(texts, lang || 'ko-KR');
+      else App.speak(texts, lang || 'ko-KR', { rate: 0.85 });
+    }, AUTO_SPEAK_MS);
+  }
   function goalOf(key) {
     const list = App.levelQuests().filter(function (q) { return q.sub === key; });
     return Math.max(1, list.length);
@@ -103,12 +115,14 @@
 
   function renderSub() {
     clearTimeout(patTimer); clearTimeout(oddTimer); clearTimeout(memTimer); clearTimeout(lukeTimer); clearTimeout(shapesTimer);
+    stopSpeakT();
     /* 끝난 판으로 다시 들어오면 새 판으로 (자동 넘김 중에 나갔던 경우) */
     if (L.sub === 'luke' && L.luke && L.luke.done) newLukeRound();
     if (L.sub === 'pattern' && L.pattern && L.patternSolved) newPattern();
     if (L.sub === 'odd' && L.odd && L.odd.solved) L.odd = null;
     if (L.sub === 'shapes' && L.shapesAwarded) { L.shapesFilled = {}; L.shapesAwarded = false; }
     if (L.sub === 'memory' && L.memory && L.memoryAwarded) newMemory();
+    introSub = L.sub;
     const body = document.getElementById('logicBody');
     if (!body) return;
     body.className = 'area-body sub-' + L.sub;
@@ -203,15 +217,23 @@
       (g.done ? '' : '<div class="luke-hint" aria-hidden="true">👆</div>') +
       '  <div class="luke-tray">' + tilesHTML + '</div>' +
       '  <div class="luke-foot">' +
-      (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '') +
+      (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '<button class="replay-btn compact" id="lukeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>') +
       '    <button class="btn ' + (g.done ? 'primary' : 'soft') + ' round mini" id="lukeNext" aria-label="' + (g.done ? '새 판' : '새로 섞기') + '">' + (g.done ? '▶' : '🔄') + '</button>' +
       '  </div>' +
       '</div>';
+
+    if (introSub === 'luke' && !g.done && placedCount === 0) { introSub = null; autoSpeak('luke', '같은 그림을 찾아서 짝지어 놓아 봐!', 'ko-KR'); }
+    const lukeHear = document.getElementById('lukeHear');
+    if (lukeHear) lukeHear.addEventListener('click', function () {
+      bump(lukeHear); stopSpeakT();
+      App.speak('같은 그림을 찾아서 짝지어 놓아 봐!', 'ko-KR', { rate: 0.85 });
+    });
 
     if (g.done && !g.awarded) {
       g.awarded = true;
       const res = App.award('logic', 'luke', g.id);
       App.confetti(26, { emojis: ['✨', '⭐', '💜', '🦄', '🧩'] });
+      App.praise();
       clearTimeout(lukeTimer);
       if (!App.journey(res, QUEST_MS + 150)) {
         lukeTimer = setTimeout(function () {
@@ -308,6 +330,9 @@
     L.patternSolved = null;
     L.patternWrong = [];
   }
+  function patternPrompt(p) {
+    return p.seq.map(function (t) { return t.name; }).concat(['그다음은?']);
+  }
 
   function patTileHTML(tok, extraCls, isQ) {
     if (isQ) return '<div class="pat-tile q ' + (extraCls || '') + '">?</div>';
@@ -325,7 +350,7 @@
     body.innerHTML =
       '<div class="panel pattern-panel">' +
       '  <div class="pattern-top">' +
-      '    <button class="btn soft round mini" id="patHear" aria-label="다시 보기">🔊</button>' +
+      '    <button class="replay-btn compact" id="patHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
       '    <div class="pat-dots" aria-hidden="true">' + goalDots('pattern', solvedCount) + '</div>' +
       '  </div>' +
       '  <div class="pattern-seq">' +
@@ -345,9 +370,12 @@
     const hear = document.getElementById('patHear');
     hear.addEventListener('click', function () {
       bump(hear);
-      const names = p.seq.map(function (t) { return t.name; });
-      App.speak(names.join(', ') + ', 그다음은?', 'ko-KR', { rate: 0.85 });
+      stopSpeakT();
+      App.speakSeq(patternPrompt(p), 'ko-KR');
     });
+
+    /* ① 새 패턴이 뜨면 문제를 자동으로 읽어줘요 ("핑크, 보라, ... 그다음은?") */
+    if (!p.introPlayed && !solved) { p.introPlayed = true; autoSpeak('pattern', patternPrompt(p), 'ko-KR'); }
 
     body.querySelectorAll('.pattern-opt').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -356,9 +384,11 @@
         if (tid === p.answer.id) {
           L.patternSolved = tid;
           App.sfx('pop');
+          stopSpeakT();
           App.speak(p.answer.name, 'ko-KR', { rate: 0.85 });
           const res = App.award('logic', 'pattern', p.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔮'] });
+          App.praise();
           renderPattern(body);
           clearTimeout(patTimer);
           if (App.journey(res, QUEST_MS)) return;
@@ -417,15 +447,24 @@
       '    </div>' +
       '    <div class="sb-info" id="lgShapeInfo">🧩 ' + filledCount + ' / ' + total + '</div>' +
       '    <div class="sb-actions">' +
+      '      <button class="replay-btn compact" id="lgShapeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
       '      <button class="btn soft round mini" id="lgShapeReset" aria-label="다시">🔄</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
+    if (introSub === 'shapes' && filledCount === 0) { introSub = null; autoSpeak('shapes', '같은 모양을 찾아서 채워 봐!', 'ko-KR'); }
+    const lgShapeHear = document.getElementById('lgShapeHear');
+    if (lgShapeHear) lgShapeHear.addEventListener('click', function () {
+      bump(lgShapeHear); stopSpeakT();
+      App.speak('같은 모양을 찾아서 채워 봐!', 'ko-KR', { rate: 0.85 });
+    });
+
     if (done && !L.shapesAwarded) {
       L.shapesAwarded = true;
       const res = App.award('logic', 'shapes', 'shapeboard-' + key);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🔺'] });
+      App.praise();
       clearTimeout(shapesTimer);
       if (!App.journey(res, QUEST_MS + 100)) {
         shapesTimer = setTimeout(function () {
@@ -491,7 +530,11 @@
     const solvedCount = Math.min(App.count('logic', 'odd'), goalOf('odd'));
     body.innerHTML =
       '<div class="panel odd-panel">' +
-      '  <div class="odd-top"><div class="odd-dots" aria-hidden="true">' + goalDots('odd', solvedCount) + '</div>' + (o.solved ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') + '</div>' +
+      '  <div class="odd-top">' +
+      '    <button class="replay-btn compact" id="oddHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <div class="odd-dots" aria-hidden="true">' + goalDots('odd', solvedCount) + '</div>' +
+      (o.solved ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
+      '  </div>' +
       '  <div class="odd-grid">' +
       o.items.map(function (e, i) {
         const isOdd = i === o.oddIdx;
@@ -499,6 +542,13 @@
       }).join('') +
       '  </div>' +
       '</div>';
+
+    if (introSub === 'odd' && !o.solved) { introSub = null; autoSpeak('odd', '다른 그림은 뭐야? 찾아 봐!', 'ko-KR'); }
+    const oddHear = document.getElementById('oddHear');
+    if (oddHear) oddHear.addEventListener('click', function () {
+      bump(oddHear); stopSpeakT();
+      App.speak('다른 그림은 뭐야? 찾아 봐!', 'ko-KR', { rate: 0.85 });
+    });
 
     body.querySelectorAll('.odd-card').forEach(function (c) {
       c.addEventListener('click', function () {
@@ -510,6 +560,7 @@
           App.speak('찾았다!', 'ko-KR', { rate: 0.85 });
           const res = App.award('logic', 'odd', o.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔍'] });
+          App.praise();
           renderOdd(body);
           clearTimeout(oddTimer);
           if (App.journey(res, QUEST_MS)) return;
@@ -557,6 +608,7 @@
     body.innerHTML =
       '<div class="panel memory-panel">' +
       '  <div class="memory-top">' +
+      '    <button class="replay-btn compact" id="memHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
       '    <div class="mem-dots" aria-hidden="true">' + dots.join('') + '</div>' +
       '    ' + (allMatched ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
       '    <button class="btn soft round mini" id="memReset" aria-label="새로 섞기">🔄</button>' +
@@ -572,10 +624,18 @@
       '  </div>' +
       '</div>';
 
+    if (introSub === 'memory' && matched === 0) { introSub = null; autoSpeak('memory', '같은 그림 두 장을 찾아 봐!', 'ko-KR'); }
+    const memHear = document.getElementById('memHear');
+    if (memHear) memHear.addEventListener('click', function () {
+      bump(memHear); stopSpeakT();
+      App.speak('같은 그림 두 장을 찾아 봐!', 'ko-KR', { rate: 0.85 });
+    });
+
     if (allMatched && !L.memoryAwarded) {
       L.memoryAwarded = true;
       const res = App.award('logic', 'memory', g.id);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🧠'] });
+      App.praise();
       clearTimeout(memTimer);
       if (!App.journey(res, QUEST_MS + 200)) {
         memTimer = setTimeout(function () {

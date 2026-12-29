@@ -9,7 +9,7 @@
   App.go = function (tab, opts) {
     if (TABS.indexOf(tab) === -1) tab = 'home';
     opts = opts || {};
-    if (!opts.keepPending) App.clearPending();
+    if (!opts.keepPending) { App.clearPending(); if (App.setQuestMode) App.setQuestMode(false); }
     App.tab = tab;
     App.beginNav();
     App.render();
@@ -50,6 +50,7 @@
     if (sound) sound.addEventListener('click', function () {
       App.state.soundOn = !App.state.soundOn;
       App.save();
+      if (!App.state.soundOn) App.stopAudio();
       App.refreshChrome();
       App.sfx('tap');
       App.toast(App.state.soundOn ? '소리를 켰어요' : '음소거했어요', App.state.soundOn ? '🔊' : '🔇');
@@ -58,9 +59,10 @@
     const parent = document.getElementById('parentBtn');
     if (parent) parent.addEventListener('click', function () { App.sfx('tap'); App.showParentModal(); });
 
-    // iPad 사파리: 첫 터치에 오디오/말하기 잠금 해제
+    // iPad 사파리 / 피클 미니앱 WebView: 첫 터치에 오디오 잠금 해제(mp3 <audio>) + WebAudio
     document.addEventListener('pointerdown', function () {
       App.ensureAudio();
+      App.unlockAudio();
       try { if ('speechSynthesis' in window) window.speechSynthesis.getVoices(); } catch (e) { /* noop */ }
     }, { passive: true });
 
