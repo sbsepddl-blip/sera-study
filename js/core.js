@@ -283,11 +283,12 @@
       audioEl.setAttribute('playsinline', '');
       document.body.appendChild(audioEl);
     }
-    audioEl.addEventListener('ended', function () { nextInChain(chainToken); });
+    audioEl.addEventListener('ended', function () {
+      if (chainActive) nextInChain(chainToken);
+    });
     audioEl.addEventListener('error', function () {
-      const src = audioEl.getAttribute('src') || '';
-      audioLog.errors.push({ src: src, err: 'error' });
-      nextInChain(chainToken);
+      audioLog.errors.push({ src: 'audio', err: 'error' });
+      if (chainActive) nextInChain(chainToken);
     });
     return audioEl;
   }
@@ -299,22 +300,22 @@
       chainActive = false; chain = []; chainIdx = 0;
     }
   }
-  function startFile(path, token) {
+  /* clip = 내장 mp3(data:audio/mpeg;base64) — 통째로 재생하고 'ended'에서 다음 조각으로 */
+  function startFile(uri, token) {
     const el = ensurePlayer();
     try { el.pause(); } catch (e) { /* noop */ }
-    el.src = path;
-    try { el.currentTime = 0; } catch (e) { /* noop */ }
+    el.src = uri;
     let p = null;
-    try { p = el.play(); } catch (e) { audioLog.errors.push({ src: path, err: String(e) }); nextInChain(token); return; }
+    try { p = el.play(); } catch (err) { audioLog.errors.push({ src: 'clip', err: String(err) }); nextInChain(token); return; }
     if (p && p.catch) p.catch(function (err) {
       if (token !== chainToken) return; /* 다른 소리로 바뀐 뒤의 늦은 거절은 무시 */
-      audioLog.errors.push({ src: path, err: String(err && err.name ? err.name : err) });
+      audioLog.errors.push({ src: 'clip', err: String(err && err.name ? err.name : err) });
       chainActive = false; chain = []; chainIdx = 0;
     });
   }
-  function playChain(paths) {
+  function playChain(segs) {
     chainToken++;
-    chain = paths.slice(); chainIdx = 0; chainActive = chain.length > 0;
+    chain = segs.slice(); chainIdx = 0; chainActive = chain.length > 0;
     if (chain.length) nextInChain(chainToken);
   }
   function stopAudio() {
@@ -330,10 +331,10 @@
     try {
       if (chainActive) return;
       const el = ensurePlayer();
-      el.src = window.SS_AUDIO_SILENCE || 'audio/silence.mp3';
+      el.src = window.SS_AUDIO_SILENCE || '';
       const p = el.play();
       if (p && p.then) p.then(function () {
-        try { if (!chainActive) { el.pause(); el.currentTime = 0; } } catch (e) { /* noop */ }
+        try { if (!chainActive) el.pause(); } catch (e) { /* noop */ }
       }).catch(function () { /* noop */ });
     } catch (e) { /* noop */ }
   }
@@ -386,11 +387,11 @@
   /* 텍스트 발음 — mp3 매핑이 있으면 <audio>로 재생, 없을 때만 TTS 폴백 */
   function speak(text, lang, opts) {
     if (!state.soundOn) return false;
-    const path = audioPathFor(text);
-    if (path) {
+    const seg = audioPathFor(text);
+    if (seg) {
       audioLog.played.push(normText(text));
       if (audioLog.played.length > 400) audioLog.played.shift();
-      playChain([path]);
+      playChain([seg]);
       return true;
     }
     audioLog.falls.push(normText(text));
@@ -401,12 +402,12 @@
   /* 여러 조각을 이어 재생 (예: "일" + "더하기" + "이" + "몇일까?") — 하나라도 mp3가 없으면 TTS 폴백 */
   function speakSeq(texts, lang, opts) {
     if (!state.soundOn) return false;
-    const paths = [];
+    const segs = [];
     let all = true;
-    texts.forEach(function (t) { const p = audioPathFor(t); if (p) paths.push(p); else all = false; });
-    if (all && paths.length) {
+    texts.forEach(function (t) { const p = audioPathFor(t); if (p) segs.push(p); else all = false; });
+    if (all && segs.length) {
       texts.forEach(function (t) { audioLog.played.push(normText(t)); });
-      playChain(paths);
+      playChain(segs);
       return true;
     }
     return speak(texts.join(' '), lang, opts);
@@ -414,10 +415,10 @@
   /* 칭찬 한마디 — 지금 재생 중인 소리가 끝난 뒤에 이어서 */
   function praise() {
     if (!state.soundOn) return;
-    const files = window.SS_AUDIO_PRAISE || [];
-    if (!files.length) return;
+    const segs = window.SS_AUDIO_PRAISE || [];
+    if (!segs.length) return;
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
-    const f = files[Math.floor(Math.random() * files.length)];
+    const f = segs[Math.floor(Math.random() * segs.length)];
     if (chainActive) { chain.push(f); }
     else playChain([f]);
   }
