@@ -38,16 +38,6 @@
   }
   function alive() { return App.tab === 'math' && !!document.getElementById('mathBody'); }
   function stopSpeakT() { clearTimeout(speakT); speakT = null; }
-  /* 새 문제가 뜨면 잠깐 뒤 소리를 자동으로 들려줘요 */
-  function autoSpeak(sub, texts, lang) {
-    stopSpeakT();
-    speakT = setTimeout(function () {
-      speakT = null;
-      if (!alive() || M.sub !== sub) return;
-      if (Array.isArray(texts)) App.speakSeq(texts, lang || 'ko-KR');
-      else App.speak(texts, lang || 'ko-KR', { rate: 0.8 });
-    }, AUTO_SPEAK_MS);
-  }
 
   function applyPending() {
     const p = App.pendingFor('math');
@@ -86,7 +76,7 @@
       '  <div class="sub-tabs" role="tablist">' +
       acts.map(function (k) {
         const s = SUBS[k] || { ic: '✨', l: k };
-        return '<button class="sub-tab' + (M.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (M.sub === k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
+        return '<button class="sub-tab' + (M.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (M.sub === k) + '"><span class="st-ic">' + s.ic + '</span><span class="st-lb" aria-hidden="true"> </span></button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="mathBody"></div>' +
@@ -175,15 +165,19 @@
       '    <div class="blocks-stage" id="blocksStage">' + stageHTML + '</div>' +
       '    <div class="blocks-actions">' +
       '      <button class="btn soft round mini" id="blockPrev" aria-label="이전 숫자">◀</button>' +
-      '      <button class="replay-btn compact" id="blockSpeak" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      '      <button class="btn primary big done-btn" id="blockDone"><span>✓</span> 따라했어요</button>' +
-      '      <button class="btn soft round mini" id="blockNext" aria-label="다음 숫자">▶</button>' +
+      '      <button class="replay-btn" id="blockSpeak" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      '      <button class="btn check big" id="blockDone" aria-label="따라했어요">✓</button>' +
+      '      <button class="btn arrow big" id="blockNext" aria-label="다음 숫자">→</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
-    /* ① 숫자 소리를 자동으로 먼저 들려줘요 */
-    autoSpeak('blocks', App.NUM_NATIVE[n], 'ko-KR');
+    /* ① 숫자 소리 → "소리를 따라 해 보세요." → 텀 → "다음을 눌러 주세요." + → 반짝 */
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [App.NUM_NATIVE[n]], kind: 'repeat', next: true, arrow: 'blockNext' });
+    }
+    playGuide();
 
     function goNum(x) {
       if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
@@ -210,29 +204,20 @@
     const speakBtn = document.getElementById('blockSpeak');
     speakBtn.addEventListener('click', function () {
       bump(speakBtn);
-      stopSpeakT();
-      App.speak(App.NUM_NATIVE[n], 'ko-KR', { rate: 0.72 });
       lightBlocks();
+      playGuide();
     });
     const blockDone = document.getElementById('blockDone');
     blockDone.addEventListener('click', function () {
       bump(blockDone);
       stopSpeakT();
-      App.speak(App.NUM_NATIVE[n], 'ko-KR', { rate: 0.72 });
       lightBlocks();
       const res = App.award('math', 'blocks', String(n));
       const chip = body.querySelector('.num-chip[data-n="' + n + '"]');
       if (chip) chip.classList.add('done');
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '🧱'] });
-      App.praise();
-      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-      if (App.journey(res, QUEST_MS)) return;
-      M._autoT = setTimeout(function () {
-        if (!alive() || M.sub !== 'blocks') return;
-        const i = nums.indexOf(M.num);
-        M.num = nums[(i + 1) % nums.length];
-        renderBlocks(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.praiseNext('blockNext');
     });
     const prevBtn = document.getElementById('blockPrev');
     prevBtn.addEventListener('click', function () {
@@ -243,8 +228,13 @@
     const nextBtn = document.getElementById('blockNext');
     nextBtn.addEventListener('click', function () {
       App.sfx('tap');
-      const i = nums.indexOf(M.num);
-      goNum(nums[(i + 1) % nums.length]);
+      stopSpeakT();
+      const res2 = App.award('math', 'blocks', String(n));
+      App.journey(res2);
+      App.nextStep(function () {
+        const i = nums.indexOf(M.num);
+        goNum(nums[(i + 1) % nums.length]);
+      });
     });
   }
 
@@ -330,7 +320,7 @@
       '<div class="panel calc-panel">' +
       '  <div class="calc-top">' +
       '    <div class="calc-eq" id="calcEq">' + eqHTML + '</div>' +
-      '    <button class="replay-btn compact" id="calcHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="calcHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '  </div>' +
       '  <div class="calc-stage' + (solved ? ' solved' : '') + '">' + stageHTML + '</div>' +
       '  <div class="calc-choices">' +
@@ -341,13 +331,13 @@
       '  <div class="calc-foot">' +
       '    <span class="done-emoji' + (solved ? ' show' : '') + '" id="calcDone" aria-hidden="true">🎉</span>' +
       '    <button class="btn soft round mini" id="calcSkip" aria-label="다른 문제">🔄</button>' +
-      '    <button class="btn soft round mini" id="calcNext" aria-label="다음 문제">▶</button>' +
+      '    <button class="btn arrow big" id="calcNext" aria-label="다음 문제">→</button>' +
       '  </div>' +
       '</div>';
 
     function sayQuestion() {
-      if (kind === 'add') App.speakSeq([App.NUM_SINO[q.a], '더하기', App.NUM_SINO[q.b], '몇일까?'], 'ko-KR');
-      else App.speakSeq([App.NUM_SINO[q.t], '빼기', App.NUM_SINO[q.b], '몇일까?'], 'ko-KR');
+      if (kind === 'add') App.guide({ say: [App.NUM_SINO[q.a], '더하기', App.NUM_SINO[q.b], '몇일까?'], kind: 'listen', next: false });
+      else App.guide({ say: [App.NUM_SINO[q.t], '빼기', App.NUM_SINO[q.b], '몇일까?'], kind: 'listen', next: false });
     }
     function nextQuestion() {
       if (M._readT) { clearTimeout(M._readT); M._readT = null; }
@@ -368,17 +358,10 @@
           if (M._readT) { clearTimeout(M._readT); M._readT = null; }
           App.sfx('pop');
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔢'] });
-          App.speak(App.NUM_SINO[q.ans], 'ko-KR', { rate: 0.82 });
           const res = App.award('math', kind, q.id);
-          App.praise();
           renderCalc(body, kind);
-          if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-          if (App.journey(res, QUEST_MS + 100)) return;
-          M._autoT = setTimeout(function () {
-            if (!alive() || M.sub !== kind) return;
-            newQuestion(kind);
-            renderCalc(body, kind);
-          }, AUTO_MS + 250);
+          App.journey(res);
+          App.guide({ say: [App.NUM_SINO[q.ans]], praise: true, next: true, arrow: 'calcNext' });
         } else {
           M.qWrong.push(v);
           App.sfx('wrong');
@@ -388,7 +371,14 @@
       });
     });
     const next = document.getElementById('calcNext');
-    next.addEventListener('click', function () { App.sfx('tap'); nextQuestion(); });
+    next.addEventListener('click', function () {
+      App.sfx('tap');
+      stopSpeakT();
+      /* 정답을 안 눌러도 화살표로 넘어가면 오늘 한 번 한 것으로 기록 */
+      const res2 = App.award('math', kind, q.id);
+      App.journey(res2);
+      App.nextStep(function () { nextQuestion(); });
+    });
     const skipBtn = document.getElementById('calcSkip');
     skipBtn.addEventListener('click', function () { App.sfx('tap'); nextQuestion(); });
     if (!solved) {
@@ -441,17 +431,21 @@
       '  </div>' +
       '  <div class="order-foot">' +
       '    <span class="done-emoji' + (doneAll ? ' show' : '') + '" id="orderDone" aria-hidden="true">🎉</span>' +
-      '    <button class="replay-btn compact" id="orderHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      '    <button class="btn soft round mini" id="orderNext" aria-label="새 문제">' + (doneAll ? '▶' : '🔄') + '</button>' +
+      '    <button class="replay-btn" id="orderHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      '    <button class="btn arrow big" id="orderNext" aria-label="새 문제">→</button>' +
       '  </div>' +
       '</div>';
 
-    /* ① 안내 소리 자동 재생 (탭에 처음 들어올 때 한 번) */
-    if (introSub === 'order' && placed === 0) { introSub = null; autoSpeak('order', '숫자를 순서대로 놓아 봐!', 'ko-KR'); }
+    /* ① 안내 소리 → (탭에 처음 들어올 때) "숫자를 순서대로 놓아 봐!" */
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['숫자를 순서대로 놓아 봐!'], next: false });
+    }
+    if (introSub === 'order' && placed === 0) { introSub = null; playGuide(); }
     const orderHear = document.getElementById('orderHear');
     if (orderHear) orderHear.addEventListener('click', function () {
-      bump(orderHear); stopSpeakT();
-      App.speak('숫자를 순서대로 놓아 봐!', 'ko-KR', { rate: 0.85 });
+      bump(orderHear);
+      playGuide();
     });
 
     body.querySelectorAll('.order-tile').forEach(function (t) {
@@ -466,15 +460,9 @@
           if (M.orderPlaced >= 5) {
             const res = App.award('math', 'order', o.id);
             App.confetti(18, { emojis: ['✨', '⭐', '💜', '🔢'] });
-            App.praise();
             renderOrder(body);
-            if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-            if (App.journey(res, QUEST_MS + 150)) return;
-            M._autoT = setTimeout(function () {
-              if (!alive() || M.sub !== 'order') return;
-              newOrderPuzzle();
-              renderOrder(body);
-            }, AUTO_MS + 300);
+            App.journey(res);
+            App.praiseNext('orderNext');
             return;
           }
           renderOrder(body);
@@ -489,8 +477,13 @@
     document.getElementById('orderNext').addEventListener('click', function () {
       App.sfx('tap');
       if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-      newOrderPuzzle();
-      renderOrder(body);
+      stopSpeakT();
+      /* 다 놓기 전에 화살표를 누르면 새 문제 (다 놨으면 다음 문제) */
+      if (M.orderPlaced >= 5) { const res2 = App.award('math', 'order', o.id); App.journey(res2); }
+      App.nextStep(function () {
+        newOrderPuzzle();
+        if (alive() && M.sub === 'order') renderOrder(body);
+      });
     });
   }
 
@@ -504,7 +497,7 @@
     body.innerHTML =
       '<div class="panel skip-panel">' +
       '  <div class="skip-head">' +
-      '    <button class="replay-btn compact" id="skipHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="skipHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    <button class="btn soft round mini" id="skipSwitch" aria-label="' + (round === 0 ? '거꾸로 세기' : '앞으로 세기') + '">' + (round === 0 ? '⬆️' : '⬇️') + '</button>' +
       '  </div>' +
       '  <div class="skip-grid">' +
@@ -519,15 +512,20 @@
       '  <div class="skip-foot">' +
       '    <span class="done-emoji' + (done ? ' show' : '') + '" id="skipDone" aria-hidden="true">🎉</span>' +
       '    <button class="btn soft round mini" id="skipReset" aria-label="처음부터">🔄</button>' +
+      '    <button class="btn arrow big" id="skipNext" aria-label="다음">→</button>' +
       '  </div>' +
       '</div>';
 
     const skipPrompt = round === 0 ? '둘씩 뛰어 세어 봐!' : '거꾸로 둘씩 세어 봐!';
-    if (introSub === 'skip' && placed === 0) { introSub = null; autoSpeak('skip', skipPrompt, 'ko-KR'); }
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [skipPrompt], next: false });
+    }
+    if (introSub === 'skip' && placed === 0) { introSub = null; playGuide(); }
     const skipHear = document.getElementById('skipHear');
     if (skipHear) skipHear.addEventListener('click', function () {
-      bump(skipHear); stopSpeakT();
-      App.speak(skipPrompt, 'ko-KR', { rate: 0.85 });
+      bump(skipHear);
+      playGuide();
     });
 
     body.querySelectorAll('.skip-card').forEach(function (c) {
@@ -545,16 +543,9 @@
         if (M.skipPlaced >= seq.length) {
           const res = App.award('math', 'skip', id);
           App.confetti(20, { emojis: ['✨', '⭐', '💜', '🐰'] });
-          App.praise();
           renderSkip(body);
-          if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-          if (App.journey(res, QUEST_MS + 250)) return;
-          M._autoT = setTimeout(function () {
-            if (!alive() || M.sub !== 'skip') return;
-            M.skipRound = round === 0 ? 1 : 0;
-            M.skipPlaced = 0;
-            renderSkip(body);
-          }, AUTO_MS + 450);
+          App.journey(res);
+          App.praiseNext(null);
           return;
         }
         renderSkip(body);
@@ -572,6 +563,16 @@
       M.skipRound = round === 0 ? 1 : 0;
       M.skipPlaced = 0;
       renderSkip(body);
+    });
+    document.getElementById('skipNext').addEventListener('click', function () {
+      App.sfx('tap');
+      stopSpeakT();
+      if (M.skipPlaced >= seq.length) { const res2 = App.award('math', 'skip', id); App.journey(res2); }
+      App.nextStep(function () {
+        M.skipRound = round === 0 ? 1 : 0;
+        M.skipPlaced = 0;
+        if (alive() && M.sub === 'skip') renderSkip(body);
+      });
     });
   }
 
@@ -615,34 +616,31 @@
       '    </div>' +
       '    <div class="sb-info" id="sbInfo">🧱 ' + filledCount + ' / ' + totalCells + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="replay-btn compact" id="sbHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '      <button class="replay-btn" id="sbHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '      <button class="btn soft round mini" id="sbReset" aria-label="다시">🔄</button>' +
-      '      <button class="btn soft round mini" id="sbNext" aria-label="다음 그림"' + (done ? '' : ' disabled') + '>▶</button>' +
+      '      <button class="btn arrow big" id="sbNext" aria-label="다음 그림">→</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
-    if (introSub === 'shapes' && filledCount === 0) { introSub = null; autoSpeak('shapes', '같은 색 블록으로 채워 봐!', 'ko-KR'); }
+    /* ① 안내 소리 → "같은 색 블록으로 채워 봐!" */
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['같은 색 블록으로 채워 봐!'], next: false });
+    }
+    if (introSub === 'shapes' && filledCount === 0) { introSub = null; playGuide(); }
     const sbHear = document.getElementById('sbHear');
     if (sbHear) sbHear.addEventListener('click', function () {
-      bump(sbHear); stopSpeakT();
-      App.speak('같은 색 블록으로 채워 봐!', 'ko-KR', { rate: 0.85 });
+      bump(sbHear);
+      playGuide();
     });
 
     if (done && !M._shapesAwarded) {
       M._shapesAwarded = true;
       const res = App.award('math', 'shapes', 'board-' + key);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🟦'] });
-      App.praise();
-      if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-      if (!App.journey(res, QUEST_MS + 150)) {
-        M._autoT = setTimeout(function () {
-          if (!alive() || M.sub !== 'shapes') return;
-          M.boardIdx = (M.boardIdx + 1) % boards.length;
-          M.filled = {}; M._shapesAwarded = false; M.color = null;
-          renderShapes(body);
-        }, AUTO_MS + 300);
-      }
+      App.journey(res);
+      App.praiseNext('sbNext');
     }
 
     body.querySelectorAll('.sb-pal').forEach(function (p) {
@@ -677,9 +675,12 @@
     document.getElementById('sbNext').addEventListener('click', function () {
       App.sfx('tap');
       if (M._autoT) { clearTimeout(M._autoT); M._autoT = null; }
-      M.boardIdx = (M.boardIdx + 1) % boards.length;
-      M.filled = {}; M._shapesAwarded = false; M.color = null;
-      renderShapes(body);
+      stopSpeakT();
+      App.nextStep(function () {
+        M.boardIdx = (M.boardIdx + 1) % boards.length;
+        M.filled = {}; M._shapesAwarded = false; M.color = null;
+        if (alive() && M.sub === 'shapes') renderShapes(body);
+      });
     });
   }
 

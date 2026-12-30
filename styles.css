@@ -109,6 +109,13 @@ button { font-family: inherit; color: inherit; }
 .tab-btn .text-ic.sky { background: #DDEFFF; color: #1D6FD8; font-size: 17px; }
 .tab-btn .text-ic.cream { background: #FFF0C2; color: #A66A00; font-size: 15px; }
 .tab-btn .tab-lb { font-size: 12.5px; font-weight: 800; }
+.tabbar .tab-lb { min-height: 0; height: 0; overflow: hidden; }
+.tab-btn .tab-ic { width: 54px; height: 46px; font-size: 30px; }
+.tab-btn .tab-ic { max-width: 100%; }
+@media (max-width: 420px) {
+  .tab-btn .tab-ic { width: 40px; font-size: 22px; }
+  .tabbar { gap: 4px; padding-left: 8px; padding-right: 8px; }
+}
 .tab-btn.active { background: linear-gradient(135deg, #EFE6FF, #FFE6F4); color: #5B3FB8; box-shadow: inset 0 0 0 2px #D7C4FF; }
 .tab-btn.active .text-ic { background: #fff; }
 .tab-btn:active { transform: scale(.96); }
@@ -256,12 +263,13 @@ button { font-family: inherit; color: inherit; }
 .area-logic .ah-missions .adot.done { background: linear-gradient(135deg, #A78BFA, #8B5CF6); }
 .sub-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .sub-tab {
-  display: inline-flex; align-items: center; gap: 6px; height: 58px; padding: 0 20px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 58px; padding: 0 14px;
   border-radius: 999px; border: 2px solid #EDE4FF; background: #fff;
   font-size: 15.5px; font-weight: 900; color: #6B5B94; cursor: pointer;
   box-shadow: 0 3px 8px rgba(139, 92, 246, .06); transition: transform .1s;
 }
-.sub-tab .st-ic { font-size: 26px; line-height: 1; }
+.sub-tab .st-ic { font-size: 28px; line-height: 1; }
+.sub-tab .st-lb { display: none; }
 .sub-tab:active { transform: scale(.96); }
 .sub-tab.active { background: linear-gradient(135deg, #A78BFA, #E879F9); color: #fff; border-color: transparent; box-shadow: 0 6px 14px rgba(167, 139, 250, .35); }
 .area-body { flex: 1; min-height: 0; }
@@ -807,4 +815,65 @@ button { font-family: inherit; color: inherit; }
   .replay-btn { min-height: 56px; padding: 0 18px; font-size: 19px; }
   .replay-btn.compact { min-height: 48px; padding: 0 12px; font-size: 15px; }
   .done-btn { font-size: 19px; }
+}
+
+/* ================= v3.1: 글씨 없는 큰 화살표(→) · 체크(✓) 버튼 + 반짝 안내 ================= */
+.btn.arrow {
+  background: linear-gradient(135deg, #A78BFA, #E879F9);
+  color: #fff; border-radius: 50%;
+  font-size: 40px; font-weight: 900; line-height: 1;
+  box-shadow: 0 8px 20px rgba(167, 139, 250, .45);
+  padding: 0;
+}
+.btn.arrow.big { width: 86px; height: 86px; min-height: 86px; font-size: 44px; }
+.btn.arrow.ready { animation: arrowPulse 1s ease-in-out infinite; }
+@keyframes arrowPulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 8px 20px rgba(167, 139, 250, .45); }
+  50% { transform: scale(1.12) translateX(4px); box-shadow: 0 12px 30px rgba(240, 171, 252, .85), 0 0 0 9px rgba(240, 171, 252, .26); }
+}
+.btn.check {
+  background: #fff; color: #6D28D9;
+  border: 3px solid #C4B5FD; border-radius: 50%;
+  box-shadow: 0 6px 14px rgba(139, 92, 246, .16);
+}
+.btn.check.big { width: 86px; height: 86px; min-height: 86px; font-size: 44px; padding: 0; }
+.btn.check.on { background: linear-gradient(135deg, #34D399, #10B981); border-color: #34D399; color: #fff; }
+.btn.arrow.ready, .btn.check.ready { z-index: 2; }
+
+/* 글씨 없이 동그라미만 남긴 보조 버튼 */
+.replay-btn { padding: 0 20px; }
+.dlg-foot .btn.primary, .dlg-continue { font-size: 40px; width: 86px; height: 86px; min-height: 86px; border-radius: 50%; padding: 0; }
+
+/* 완료 카드 · 스티커 · 레벨업 카드: 글씨 버튼 → 큰 화살표 */
+.modal-cta.modal-go { height: 84px; min-height: 84px; font-size: 46px; line-height: 1; border-radius: 999px; padding: 0; }
+.ad-pick {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  min-height: 84px; padding: 0 30px; border-radius: 999px; border: none;
+  background: linear-gradient(135deg, #A78BFA, #E879F9); color: #fff;
+  font-size: 34px; font-weight: 900; cursor: pointer;
+  box-shadow: 0 10px 22px rgba(167, 139, 250, .42);
+}
+.ad-pick:active { transform: scale(.96); }
+.ad-pick .ad-go { font-size: 44px; line-height: 1; }
+.ad-pick .ad-ic { background: rgba(255, 255, 255, .3); color: #fff; font-size: 26px; min-width: 56px; height: 48px; border-radius: 14px; }
+.ad-pick.ad-home-pick { background: #fff; color: #5B458F; border: 3px solid #E5D9FF; box-shadow: none; min-width: 84px; padding: 0 20px; }
+.sb-actions, .focus-actions, .blocks-actions, .read-actions, .calc-foot, .order-foot, .skip-foot, .luke-foot { flex-wrap: wrap; }
+.sb-actions .btn.arrow.big { flex: 0 0 auto; }
+
+@media (max-width: 420px) {
+  .btn.arrow.big, .btn.check.big { width: 76px; height: 76px; min-height: 76px; font-size: 38px; }
+  .modal-cta.modal-go { height: 76px; min-height: 76px; font-size: 40px; }
+  .ad-pick { min-height: 76px; padding: 0 22px; font-size: 28px; }
+  .ad-pick .ad-go { font-size: 36px; }
+}
+
+/* 좁은 화면(모바일 세로)에서 조합 카드 축소 — 가로 넘침 방지 */
+@media (max-width: 460px) {
+  .combo-stage { gap: 8px; }
+  .combo-card { width: 96px; height: 118px; border-radius: 22px; }
+  .combo-card span { font-size: 56px; }
+  .combo-card small { font-size: 11px; }
+  .combo-result { width: 96px; height: 118px; font-size: 56px; border-radius: 22px; }
+  .combo-op { font-size: 30px; }
+  .combo-actions { flex-wrap: wrap; justify-content: center; }
 }

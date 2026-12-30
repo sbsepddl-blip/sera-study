@@ -271,7 +271,7 @@
   const audioLog = App.audioLog = { played: [], falls: [], errors: [] };
   let audioEl = null;
   let audioUnlocked = false;
-  let chain = [], chainIdx = 0, chainActive = false, chainToken = 0;
+  let chain = [], chainIdx = 0, chainActive = false, chainToken = 0, chainGapT = null, chainGap = 0;
 
   function ensurePlayer() {
     if (audioEl) return audioEl;
@@ -284,7 +284,13 @@
       document.body.appendChild(audioEl);
     }
     audioEl.addEventListener('ended', function () {
-      if (chainActive) nextInChain(chainToken);
+      if (!chainActive) return;
+      const token = chainToken, gap = chainGap;
+      chainGap = 0;
+      if (gap > 0) {
+        clearTimeout(chainGapT);
+        chainGapT = setTimeout(function () { nextInChain(token); }, gap);
+      } else nextInChain(token);
     });
     audioEl.addEventListener('error', function () {
       audioLog.errors.push({ src: 'audio', err: 'error' });
@@ -295,16 +301,19 @@
   function nextInChain(token) {
     if (token !== chainToken) return;
     if (chainIdx < chain.length) {
-      startFile(chain[chainIdx++], token);
+      const item = chain[chainIdx++];
+      if (item.onStart) { try { item.onStart(); } catch (e) { /* noop */ } }
+      startFile(item, token);
     } else {
       chainActive = false; chain = []; chainIdx = 0;
     }
   }
-  /* clip = 내장 mp3(data:audio/mpeg;base64) — 통째로 재생하고 'ended'에서 다음 조각으로 */
-  function startFile(uri, token) {
+  /* item = { uri, gap(재생 뒤 쉬는 시간 ms), onStart } — 내장 mp3를 통째로 재생하고 'ended'에서 다음 조각으로 */
+  function startFile(item, token) {
     const el = ensurePlayer();
     try { el.pause(); } catch (e) { /* noop */ }
-    el.src = uri;
+    el.src = item.uri;
+    chainGap = item.gap || 0;
     let p = null;
     try { p = el.play(); } catch (err) { audioLog.errors.push({ src: 'clip', err: String(err) }); nextInChain(token); return; }
     if (p && p.catch) p.catch(function (err) {
@@ -313,14 +322,16 @@
       chainActive = false; chain = []; chainIdx = 0;
     });
   }
-  function playChain(segs) {
+  function playChain(items) {
+    clearTimeout(chainGapT);
     chainToken++;
-    chain = segs.slice(); chainIdx = 0; chainActive = chain.length > 0;
+    chain = items.slice(); chainIdx = 0; chainActive = chain.length > 0; chainGap = 0;
     if (chain.length) nextInChain(chainToken);
   }
   function stopAudio() {
+    clearTimeout(chainGapT);
     chainToken++;
-    chain = []; chainIdx = 0; chainActive = false;
+    chain = []; chainIdx = 0; chainActive = false; chainGap = 0;
     try { if (audioEl) audioEl.pause(); } catch (e) { /* noop */ }
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
   }
@@ -348,6 +359,9 @@
     if (A[lk]) return A[lk];
     const bare = k.replace(/[.!?]+$/g, '');
     if (A[bare]) return A[bare];
+    /* 문장부호(.,!?)를 완전히 떼고 다시 찾는다 — "다음을 눌러 주세요." ↔ "다음을 눌러 주세요" */
+    const noPunct = bare.replace(/[.,!?]/g, '');
+    if (A[noPunct]) return A[noPunct];
     return null;
   }
 
@@ -391,7 +405,7 @@
     if (seg) {
       audioLog.played.push(normText(text));
       if (audioLog.played.length > 400) audioLog.played.shift();
-      playChain([seg]);
+      playChain([{ uri: seg }]);
       return true;
     }
     audioLog.falls.push(normText(text));
@@ -407,7 +421,7 @@
     texts.forEach(function (t) { const p = audioPathFor(t); if (p) segs.push(p); else all = false; });
     if (all && segs.length) {
       texts.forEach(function (t) { audioLog.played.push(normText(t)); });
-      playChain(segs);
+      playChain(segs.map(function (u) { return { uri: u }; }));
       return true;
     }
     return speak(texts.join(' '), lang, opts);
@@ -419,8 +433,77 @@
     if (!segs.length) return;
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
     const f = segs[Math.floor(Math.random() * segs.length)];
-    if (chainActive) { chain.push(f); }
-    else playChain([f]);
+    if (chainActive) { chain.push({ uri: f }); }
+    else playChain([{ uri: f }]);
+  }
+
+  /* ---------- v3.1 통일 안내 소리 ----------
+     따라 하기 카드: 항목 소리 → "소리를 따라 해 보세요." → 잠깐 텀 → "다음을 눌러 주세요." + 화살표 반짝(→)
+     완료 뒤: 칭찬 → 텀 → "다음을 눌러 주세요." + 화살표 반짝(→) */
+  const GUIDE_TEXT = {
+    repeat: '소리를 따라 해 보세요.',
+    write: '따라 써 보세요.',
+    listen: '듣고, 같은 그림을 눌러 봐!',
+    next: '다음을 눌러 주세요.'
+  };
+  const GUIDE_GAP = 3000; /* "소리를 따라 해 보세요." 뒤 아이가 따라 할 수 있는 텀(ms) */
+  function logPlayed(t) {
+    audioLog.played.push(normText(t));
+    if (audioLog.played.length > 400) audioLog.played.shift();
+  }
+  function logFall(t) {
+    audioLog.falls.push(normText(t));
+    if (audioLog.falls.length > 200) audioLog.falls.shift();
+  }
+  function pulseArrow(arrow) {
+    const el = typeof arrow === 'string' ? document.getElementById(arrow) : arrow;
+    if (el) el.classList.add('ready');
+  }
+  /* opts: { say: 문장|문장[], kind: 'repeat'|'write'|'listen'|null, praise: 칭찬 먼저, next: bool, gap: ms, arrow: 화살표 버튼 id } */
+  function guide(opts) {
+    opts = opts || {};
+    const says = opts.say == null ? [] : (Array.isArray(opts.say) ? opts.say : [opts.say]);
+    if (!state.soundOn) { if (opts.next) pulseArrow(opts.arrow); return false; }
+    const items = [];
+    says.forEach(function (t) {
+      const u = audioPathFor(t);
+      if (u) { logPlayed(t); items.push({ uri: u }); } else logFall(t);
+    });
+    if (opts.kind) {
+      const ku = audioPathFor(GUIDE_TEXT[opts.kind]);
+      if (ku) { logPlayed(GUIDE_TEXT[opts.kind]); items.push({ uri: ku }); } else logFall(GUIDE_TEXT[opts.kind]);
+    }
+    if (opts.praise) {
+      const segs = window.SS_AUDIO_PRAISE || [];
+      if (segs.length) items.push({ uri: segs[Math.floor(Math.random() * segs.length)], gap: 500 });
+    }
+    if (opts.next) {
+      const nu = audioPathFor(GUIDE_TEXT.next);
+      if (nu) {
+        if (items.length) items[items.length - 1].gap = opts.gap != null ? opts.gap : (opts.kind ? GUIDE_GAP : 700);
+        items.push({ uri: nu, onStart: function () { pulseArrow(opts.arrow); } });
+        logPlayed(GUIDE_TEXT.next);
+      } else { logFall(GUIDE_TEXT.next); pulseArrow(opts.arrow); }
+    }
+    if (!items.length) return false;
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+    playChain(items);
+    return true;
+  }
+  /* 칭찬 한마디 → (텀) → "다음을 눌러 주세요." → 화살표 반짝 */
+  function praiseNext(arrow, gap) {
+    if (!state.soundOn) { pulseArrow(arrow); return; }
+    const segs = window.SS_AUDIO_PRAISE || [];
+    const items = [];
+    if (segs.length) items.push({ uri: segs[Math.floor(Math.random() * segs.length)] });
+    const nu = audioPathFor(GUIDE_TEXT.next);
+    if (nu) {
+      if (items.length) items[items.length - 1].gap = gap != null ? gap : 800;
+      items.push({ uri: nu, onStart: function () { pulseArrow(arrow); } });
+      logPlayed(GUIDE_TEXT.next);
+    } else { pulseArrow(arrow); }
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) { /* noop */ }
+    if (items.length) playChain(items); else pulseArrow(arrow);
   }
 
   /* ---------- 컨페티 / 반짝 별 ---------- */
@@ -509,19 +592,21 @@
       '<div class="stk-pop-kicker">' + kicker + '</div>' +
       '<div class="stk-pop-name">' + esc(st.name) + '</div>' +
       '<p class="stk-pop-line">' + line + '</p>' +
-      '<button class="modal-cta" id="stkOk">좋아! 💜</button>' +
+      '<button class="modal-cta modal-go" id="stkOk" aria-label="좋아">→</button>' +
       '</div>';
   }
   function showStickerModal(st) {
     openModal(stickerModalHTML(st), { cls: 'sticker-modal', noBackdropClose: true });
     const ok = document.getElementById('stkOk');
     if (ok) ok.addEventListener('click', function () {
-      sfx('tap'); closeModal();
+      sfx('tap');
+      closeModal();
       if (App.tab === 'home' || App.tab === 'stickers') { if (App.render) App.render(); }
       else { refreshChips(App.tab); refreshChrome(); }
     });
     confetti(46, { emojis: ['⭐', '✨', '💜', '🦄', '🌈', '👑', '💖', '🎉'] });
     sfx('unlock');
+    App.guide({ say: ['다음을 눌러 주세요.'], next: false, arrow: 'stkOk' });
   }
 
   /* 레벨업(자물쇠 부서짐) 모달 — "LV.2가 열렸어요! 🦄" */
@@ -543,7 +628,7 @@
       '  </div>' +
       '  <div class="lvup-title">' + title + ' 🦄</div>' +
       '  <div class="lvup-sub">' + sub + '</div>' +
-      '  <button class="modal-cta" id="lvUpOk">좋아! 💜</button>' +
+      '  <button class="modal-cta modal-go" id="lvUpOk" aria-label="좋아">→</button>' +
       '</div>';
     openModal(html, { cls: 'levelup-modal', noBackdropClose: true });
     const ok = document.getElementById('lvUpOk');
@@ -559,6 +644,7 @@
     sfx('crack');
     setTimeout(function () { sfx('unlock'); }, 120);
     setTimeout(function () { confetti(26, { emojis: ['✨', '⭐', '💜', '🌈'] }); }, 480);
+    setTimeout(function () { App.guide({ say: ['다음을 눌러 주세요.'], next: false, arrow: 'lvUpOk' }); }, 1200);
   }
 
   /* ---------- 상단 별/소리 갱신 ---------- */
@@ -606,7 +692,7 @@
     return pending;
   }
   function consumePending() { const p = pending; pending = null; return p; }
-  function clearPending() { pending = null; }
+  function clearPending() { pending = null; pendingJourney = null; }
 
   function startQuest(q) {
     if (!q) return;
@@ -657,9 +743,9 @@
       '  <div class="ad-title">' + esc(name) + ' 끝!</div>' +
       (nextArea
         ? '  <div class="ad-sub">이제 ' + esc(nextName) + ' 할까?</div>' +
-          '  <button class="modal-cta" id="adNext"><span class="ad-ic">' + AREA_ICON[nextArea] + '</span> ' + esc(nextName) + ' 할래! ▶</button>'
+          '  <button class="ad-pick" id="adNext" aria-label="' + esc(nextName) + ' 할래"><span class="ad-ic">' + AREA_ICON[nextArea] + '</span><span class="ad-go">→</span></button>'
         : '  <div class="ad-sub">이 레벨을 다 했어요!</div>') +
-      '  <button class="modal-cta ad-home" id="adHome">🗺️ 섬으로 돌아가기</button>' +
+      '  <button class="ad-pick ad-home-pick" id="adHome" aria-label="섬으로 돌아가기">🗺️</button>' +
       '</div>';
     openModal(html, { cls: 'area-done-modal', noBackdropClose: true });
     sfx('unlock');
@@ -675,30 +761,39 @@
     if (home) home.addEventListener('click', function () {
       sfx('tap'); closeModal(); setQuestMode(false); if (App.go) App.go('home');
     });
+    setTimeout(function () { App.guide({ say: ['다음을 눌러 주세요.'], next: false, arrow: nextArea ? 'adNext' : 'adHome' }); }, 900);
   }
 
-  /* 퀘스트 완료 → 잠깐 반짝(⭐) 뒤 같은 과목 다음 퀘스트로 자동 전환.
-     같은 과목이 다 끝났으면 과목 완료 카드 → 사용자가 누를 때만 다른 과목으로. (퀘스트면 true)
-     과목 탭에서 자유 놀이 중이면(false) 화면 안의 문제들이 같은 과목 안에서 계속 자동으로 넘어감. */
+  /* 퀘스트 완료 → 다음 화살표(→)를 누를 때 같은 과목 다음 퀘스트(또는 과목 완료 카드)로.
+     같은 과목이 다 끝났으면 과목 완료 카드 → 사용자가 누를 때만 다른 과목으로. (퀘스트면 true) */
   let questMode = false;
-  function setQuestMode(on) { questMode = !!on; }
+  let pendingJourney = null;
+  function setQuestMode(on) { questMode = !!on; pendingJourney = null; }
   function isQuestMode() { return questMode; }
   function journey(res, delay) {
     if (!res || !res.quest) return false;
     if (!questMode) return false;
-    const wait = delay == null ? 1200 : delay;
-    const g = gen;
-    later(function () {
-      afterModals(function () {
-        if (g !== gen) return;
-        if (res.levelUp) { showLevelUpModal(res.levelUp); return; }
-        const nq = nextQuestInArea(res.quest.area, res.quest.id, state.lv);
-        if (nq) { startQuest(nq); return; }
-        showAreaComplete(res.quest.area);
-      }, g);
-    }, wait);
+    pendingJourney = res;
     return true;
   }
+  function runJourney(res) {
+    const g = gen;
+    afterModals(function () {
+      if (g !== gen) return;
+      if (res.levelUp) { showLevelUpModal(res.levelUp); return; }
+      const nq = nextQuestInArea(res.quest.area, res.quest.id, state.lv);
+      if (nq) { startQuest(nq); return; }
+      showAreaComplete(res.quest.area);
+    }, g);
+  }
+  /* 화살표(→)를 눌렀을 때: 예약된 퀘스트 진행이 있으면 그걸 하고, 없으면 화면의 다음 동작(fn) */
+  function nextStep(fn) {
+    const res = pendingJourney;
+    if (res) { pendingJourney = null; runJourney(res); return true; }
+    if (fn) fn();
+    return false;
+  }
+  function hasPendingJourney() { return !!pendingJourney; }
 
   /* 섬 탭 → 그 레벨의 다음 안 깬 퀘스트부터 시작 (다 깼으면 처음부터 다시) */
   function playLevel(lv) {
@@ -950,6 +1045,7 @@
     isLevelOpen: isLevelOpen, isLevelCleared: isLevelCleared, playLevel: playLevel,
     count: count, doneList: doneList, record: record, award: award,
     ensureAudio: ensureAudio, sfx: sfx, speak: speak, speakSeq: speakSeq, praise: praise,
+    guide: guide, praiseNext: praiseNext, pulseArrow: pulseArrow, GUIDE_TEXT: GUIDE_TEXT, GUIDE_GAP: GUIDE_GAP,
     unlockAudio: unlockAudio, stopAudio: stopAudio, audioPathFor: audioPathFor,
     confetti: confetti, toast: toast, sparkleBurst: sparkleBurst,
     openModal: openModal, closeModal: closeModal, showStickerModal: showStickerModal,
@@ -958,6 +1054,7 @@
     refreshChrome: refreshChrome, refreshChips: refreshChips, chipsHTML: chipsHTML,
     later: later, beginNav: beginNav, pendingFor: pendingFor, consumePending: consumePending,
     clearPending: clearPending, startQuest: startQuest, journey: journey, nextQuest: nextQuest,
+    nextStep: nextStep, hasPendingJourney: hasPendingJourney,
     nextQuestInArea: nextQuestInArea, firstQuestInArea: firstQuestInArea, nextAreaWithQuests: nextAreaWithQuests,
     setQuestMode: setQuestMode, isQuestMode: isQuestMode, showAreaComplete: showAreaComplete,
     AREA_ICON: AREA_ICON,

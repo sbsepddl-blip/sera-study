@@ -4,8 +4,8 @@
   const App = window.App, D = window.SSData, Views = window.Views;
 
   const SUBS = {
-    luke: { ic: '🧩', l: '루크' }, pattern: { ic: '🔴', l: '패턴' }, shapes: { ic: '🔺', l: '도형' },
-    odd: { ic: '🔍', l: '다른그림' }, memory: { ic: '🧠', l: '짝맞추기' }
+    luke: { ic: '🧩' }, pattern: { ic: '🔴' }, shapes: { ic: '🔺' },
+    odd: { ic: '🔍' }, memory: { ic: '🧠' }
   };
   const SHAPE_KO = { circle: '동그라미', square: '네모', triangle: '세모', star: '별', heart: '하트', diamond: '마름모' };
   const SHAPE_TILE_COLOR = { circle: '#F472B6', square: '#60A5FA', triangle: '#34D399', star: '#FBBF24', heart: '#A78BFA', diamond: '#38BDF8' };
@@ -41,15 +41,6 @@
   }
   function alive() { return App.tab === 'logic' && !!document.getElementById('logicBody'); }
   function stopSpeakT() { clearTimeout(speakT); speakT = null; }
-  function autoSpeak(sub, texts, lang) {
-    stopSpeakT();
-    speakT = setTimeout(function () {
-      speakT = null;
-      if (!alive() || L.sub !== sub) return;
-      if (Array.isArray(texts)) App.speakSeq(texts, lang || 'ko-KR');
-      else App.speak(texts, lang || 'ko-KR', { rate: 0.85 });
-    }, AUTO_SPEAK_MS);
-  }
   function goalOf(key) {
     const list = App.levelQuests().filter(function (q) { return q.sub === key; });
     return Math.max(1, list.length);
@@ -91,8 +82,8 @@
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       acts.map(function (k) {
-        const s = SUBS[k] || { ic: '✨', l: k };
-        return '<button class="sub-tab' + (L.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (L.sub === k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
+        const s = SUBS[k] || { ic: '✨' };
+        return '<button class="sub-tab' + (L.sub === k ? ' active' : '') + '" data-sub="' + k + '" role="tab" aria-selected="' + (L.sub === k) + '"><span class="st-ic">' + s.ic + '</span><span class="st-lb" aria-hidden="true"> </span></button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="logicBody"></div>' +
@@ -217,31 +208,29 @@
       (g.done ? '' : '<div class="luke-hint" aria-hidden="true">👆</div>') +
       '  <div class="luke-tray">' + tilesHTML + '</div>' +
       '  <div class="luke-foot">' +
-      (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '<button class="replay-btn compact" id="lukeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>') +
-      '    <button class="btn ' + (g.done ? 'primary' : 'soft') + ' round mini" id="lukeNext" aria-label="' + (g.done ? '새 판' : '새로 섞기') + '">' + (g.done ? '▶' : '🔄') + '</button>' +
+      (g.done ? '<div class="luke-reveal" aria-hidden="true">✨🦄✨</div>' : '<button class="replay-btn" id="lukeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>') +
+      '    <button class="btn arrow big" id="lukeNext" aria-label="' + (g.done ? '다음' : '새로 섞기') + '">→</button>' +
       '  </div>' +
       '</div>';
 
-    if (introSub === 'luke' && !g.done && placedCount === 0) { introSub = null; autoSpeak('luke', '같은 그림을 찾아서 짝지어 놓아 봐!', 'ko-KR'); }
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['같은 그림을 찾아서 짝지어 놓아 봐!'], next: false });
+    }
+    if (introSub === 'luke' && !g.done && placedCount === 0) { introSub = null; playGuide(); }
     const lukeHear = document.getElementById('lukeHear');
     if (lukeHear) lukeHear.addEventListener('click', function () {
-      bump(lukeHear); stopSpeakT();
-      App.speak('같은 그림을 찾아서 짝지어 놓아 봐!', 'ko-KR', { rate: 0.85 });
+      bump(lukeHear);
+      playGuide();
     });
 
     if (g.done && !g.awarded) {
       g.awarded = true;
       const res = App.award('logic', 'luke', g.id);
       App.confetti(26, { emojis: ['✨', '⭐', '💜', '🦄', '🧩'] });
-      App.praise();
       clearTimeout(lukeTimer);
-      if (!App.journey(res, QUEST_MS + 150)) {
-        lukeTimer = setTimeout(function () {
-          if (!alive() || L.sub !== 'luke') return;
-          newLukeRound();
-          renderLuke(body);
-        }, AUTO_MS + 350);
-      }
+      App.journey(res);
+      App.praiseNext('lukeNext');
     }
 
     body.querySelectorAll('.luke-tile').forEach(function (t) {
@@ -285,8 +274,11 @@
     document.getElementById('lukeNext').addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(lukeTimer);
-      newLukeRound();
-      renderLuke(body);
+      stopSpeakT();
+      App.nextStep(function () {
+        newLukeRound();
+        if (alive() && L.sub === 'luke') renderLuke(body);
+      });
     });
   }
 
@@ -350,8 +342,9 @@
     body.innerHTML =
       '<div class="panel pattern-panel">' +
       '  <div class="pattern-top">' +
-      '    <button class="replay-btn compact" id="patHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="patHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    <div class="pat-dots" aria-hidden="true">' + goalDots('pattern', solvedCount) + '</div>' +
+      '    <button class="btn arrow big" id="patNext" aria-label="다음 문제">→</button>' +
       '  </div>' +
       '  <div class="pattern-seq">' +
       p.seq.map(function (t) { return patTileHTML(t); }).join('') +
@@ -371,11 +364,11 @@
     hear.addEventListener('click', function () {
       bump(hear);
       stopSpeakT();
-      App.speakSeq(patternPrompt(p), 'ko-KR');
+      App.guide({ say: patternPrompt(p), next: false });
     });
 
     /* ① 새 패턴이 뜨면 문제를 자동으로 읽어줘요 ("핑크, 보라, ... 그다음은?") */
-    if (!p.introPlayed && !solved) { p.introPlayed = true; autoSpeak('pattern', patternPrompt(p), 'ko-KR'); }
+    if (!p.introPlayed && !solved) { p.introPlayed = true; App.guide({ say: patternPrompt(p), next: false }); }
 
     body.querySelectorAll('.pattern-opt').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -385,18 +378,12 @@
           L.patternSolved = tid;
           App.sfx('pop');
           stopSpeakT();
-          App.speak(p.answer.name, 'ko-KR', { rate: 0.85 });
           const res = App.award('logic', 'pattern', p.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔮'] });
-          App.praise();
           renderPattern(body);
           clearTimeout(patTimer);
-          if (App.journey(res, QUEST_MS)) return;
-          patTimer = setTimeout(function () {
-            if (!alive() || L.sub !== 'pattern') return;
-            newPattern();
-            renderPattern(body);
-          }, AUTO_MS);
+          App.journey(res);
+          App.guide({ say: [p.answer.name], praise: true, next: true, arrow: 'patNext' });
         } else {
           App.sfx('wrong');
           if (L.patternWrong.indexOf(tid) === -1) L.patternWrong.push(tid);
@@ -404,6 +391,16 @@
           btn.classList.add('wrong');
           btn.disabled = true;
         }
+      });
+    });
+    const patNext = document.getElementById('patNext');
+    if (patNext) patNext.addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(patTimer);
+      stopSpeakT();
+      App.nextStep(function () {
+        newPattern();
+        if (alive() && L.sub === 'pattern') renderPattern(body);
       });
     });
   }
@@ -447,32 +444,31 @@
       '    </div>' +
       '    <div class="sb-info" id="lgShapeInfo">🧩 ' + filledCount + ' / ' + total + '</div>' +
       '    <div class="sb-actions">' +
-      '      <button class="replay-btn compact" id="lgShapeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '      <button class="replay-btn" id="lgShapeHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '      <button class="btn soft round mini" id="lgShapeReset" aria-label="다시">🔄</button>' +
+      '      <button class="btn arrow big" id="lgShapeNext" aria-label="다음">→</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
-    if (introSub === 'shapes' && filledCount === 0) { introSub = null; autoSpeak('shapes', '같은 모양을 찾아서 채워 봐!', 'ko-KR'); }
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['같은 모양을 찾아서 채워 봐!'], next: false });
+    }
+    if (introSub === 'shapes' && filledCount === 0) { introSub = null; playGuide(); }
     const lgShapeHear = document.getElementById('lgShapeHear');
     if (lgShapeHear) lgShapeHear.addEventListener('click', function () {
-      bump(lgShapeHear); stopSpeakT();
-      App.speak('같은 모양을 찾아서 채워 봐!', 'ko-KR', { rate: 0.85 });
+      bump(lgShapeHear);
+      playGuide();
     });
 
     if (done && !L.shapesAwarded) {
       L.shapesAwarded = true;
       const res = App.award('logic', 'shapes', 'shapeboard-' + key);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🔺'] });
-      App.praise();
       clearTimeout(shapesTimer);
-      if (!App.journey(res, QUEST_MS + 100)) {
-        shapesTimer = setTimeout(function () {
-          if (!alive() || L.sub !== 'shapes') return;
-          L.shapesFilled = {}; L.shapesAwarded = false;
-          renderShapeBoard(body);
-        }, AUTO_MS + 300);
-      }
+      App.journey(res);
+      App.praiseNext('lgShapeNext');
     }
 
     body.querySelectorAll('.shape-btn').forEach(function (b) {
@@ -504,6 +500,15 @@
       L.shapesFilled = {}; L.shapesAwarded = false;
       renderShapeBoard(body);
     });
+    document.getElementById('lgShapeNext').addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(shapesTimer);
+      stopSpeakT();
+      App.nextStep(function () {
+        L.shapesFilled = {}; L.shapesAwarded = false;
+        if (alive() && L.sub === 'shapes') renderShapeBoard(body);
+      });
+    });
   }
 
   /* ================= 다른 그림 찾기 ================= */
@@ -531,9 +536,10 @@
     body.innerHTML =
       '<div class="panel odd-panel">' +
       '  <div class="odd-top">' +
-      '    <button class="replay-btn compact" id="oddHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="oddHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    <div class="odd-dots" aria-hidden="true">' + goalDots('odd', solvedCount) + '</div>' +
       (o.solved ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
+      '    <button class="btn arrow big" id="oddNext" aria-label="다음 문제">→</button>' +
       '  </div>' +
       '  <div class="odd-grid">' +
       o.items.map(function (e, i) {
@@ -543,11 +549,15 @@
       '  </div>' +
       '</div>';
 
-    if (introSub === 'odd' && !o.solved) { introSub = null; autoSpeak('odd', '다른 그림은 뭐야? 찾아 봐!', 'ko-KR'); }
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['다른 그림은 뭐야? 찾아 봐!'], next: false });
+    }
+    if (introSub === 'odd' && !o.solved) { introSub = null; playGuide(); }
     const oddHear = document.getElementById('oddHear');
     if (oddHear) oddHear.addEventListener('click', function () {
-      bump(oddHear); stopSpeakT();
-      App.speak('다른 그림은 뭐야? 찾아 봐!', 'ko-KR', { rate: 0.85 });
+      bump(oddHear);
+      playGuide();
     });
 
     body.querySelectorAll('.odd-card').forEach(function (c) {
@@ -557,24 +567,28 @@
         if (idx === o.oddIdx) {
           o.solved = true;
           App.sfx('pop');
-          App.speak('찾았다!', 'ko-KR', { rate: 0.85 });
           const res = App.award('logic', 'odd', o.id);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔍'] });
-          App.praise();
           renderOdd(body);
           clearTimeout(oddTimer);
-          if (App.journey(res, QUEST_MS)) return;
-          oddTimer = setTimeout(function () {
-            if (!alive() || L.sub !== 'odd') return;
-            L.odd = null;
-            renderOdd(body);
-          }, AUTO_MS);
+          App.journey(res);
+          App.guide({ say: ['찾았다!'], praise: true, next: true, arrow: 'oddNext' });
         } else {
           App.sfx('wrong');
           if (L.oddWrong.indexOf(idx) === -1) L.oddWrong.push(idx);
           bump(c);
           c.classList.add('wrong');
         }
+      });
+    });
+    const oddNext = document.getElementById('oddNext');
+    if (oddNext) oddNext.addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(oddTimer);
+      stopSpeakT();
+      App.nextStep(function () {
+        L.odd = null;
+        if (alive() && L.sub === 'odd') renderOdd(body);
       });
     });
   }
@@ -608,10 +622,11 @@
     body.innerHTML =
       '<div class="panel memory-panel">' +
       '  <div class="memory-top">' +
-      '    <button class="replay-btn compact" id="memHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="memHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    <div class="mem-dots" aria-hidden="true">' + dots.join('') + '</div>' +
       '    ' + (allMatched ? '<div class="done-emoji show" aria-hidden="true">🎉</div>' : '') +
       '    <button class="btn soft round mini" id="memReset" aria-label="새로 섞기">🔄</button>' +
+      '    <button class="btn arrow big" id="memNext" aria-label="다음">→</button>' +
       '  </div>' +
       '  <div class="mem-grid">' +
       g.deck.map(function (c, i) {
@@ -624,26 +639,24 @@
       '  </div>' +
       '</div>';
 
-    if (introSub === 'memory' && matched === 0) { introSub = null; autoSpeak('memory', '같은 그림 두 장을 찾아 봐!', 'ko-KR'); }
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: ['같은 그림 두 장을 찾아 봐!'], next: false });
+    }
+    if (introSub === 'memory' && matched === 0) { introSub = null; playGuide(); }
     const memHear = document.getElementById('memHear');
     if (memHear) memHear.addEventListener('click', function () {
-      bump(memHear); stopSpeakT();
-      App.speak('같은 그림 두 장을 찾아 봐!', 'ko-KR', { rate: 0.85 });
+      bump(memHear);
+      playGuide();
     });
 
     if (allMatched && !L.memoryAwarded) {
       L.memoryAwarded = true;
       const res = App.award('logic', 'memory', g.id);
       App.confetti(22, { emojis: ['✨', '⭐', '💜', '🧠'] });
-      App.praise();
       clearTimeout(memTimer);
-      if (!App.journey(res, QUEST_MS + 200)) {
-        memTimer = setTimeout(function () {
-          if (!alive() || L.sub !== 'memory') return;
-          newMemory();
-          renderMemory(body);
-        }, AUTO_MS + 450);
-      }
+      App.journey(res);
+      App.praiseNext('memNext');
     }
 
     body.querySelectorAll('.mem-card').forEach(function (c) {
@@ -684,6 +697,16 @@
       clearTimeout(memTimer);
       newMemory();
       renderMemory(body);
+    });
+    const memNext = document.getElementById('memNext');
+    if (memNext) memNext.addEventListener('click', function () {
+      App.sfx('tap');
+      clearTimeout(memTimer);
+      stopSpeakT();
+      App.nextStep(function () {
+        newMemory();
+        if (alive() && L.sub === 'memory') renderMemory(body);
+      });
     });
   }
 

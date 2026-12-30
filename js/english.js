@@ -4,10 +4,10 @@
   const App = window.App, D = window.SSData, Views = window.Views;
 
   const SUBS = [
-    { k: 'phonics', ic: '🔤', l: '파닉스' },
-    { k: 'speak', ic: '🗣️', l: '말하기' },
-    { k: 'quiz', ic: '👂', l: '듣기' },
-    { k: 'dialogue', ic: '💬', l: '대화' }
+    { k: 'phonics', ic: '🔤' },
+    { k: 'speak', ic: '🗣️' },
+    { k: 'quiz', ic: '👂' },
+    { k: 'dialogue', ic: '💬' }
   ];
   const AUTO_MS = 1300;
   const QUEST_MS = 1250;
@@ -40,14 +40,6 @@
     setTimeout(function () { el.classList.remove('nudge'); }, 600);
   }
   function stopSpeakT() { clearTimeout(speakT); speakT = null; }
-  function autoSpeak(sub, text, lang) {
-    stopSpeakT();
-    speakT = setTimeout(function () {
-      speakT = null;
-      if (!alive() || E.sub !== sub) return;
-      App.speak(text, lang || 'en-US', { rate: 0.72, pitch: 1.05 });
-    }, AUTO_SPEAK_MS);
-  }
 
   function applyPending() {
     const p = App.pendingFor('english');
@@ -84,7 +76,7 @@
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       SUBS.map(function (s) {
-        return '<button class="sub-tab' + (E.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (E.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
+        return '<button class="sub-tab' + (E.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (E.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span><span class="st-lb" aria-hidden="true"> </span></button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="englishBody"></div>' +
@@ -148,16 +140,20 @@
       '    <div class="fs-char" id="phonicsLetter">' + cur.letter + '</div>' +
       '    <div class="fs-say">' + App.esc(cur.sound) + '</div>' +
       '    <div class="fs-word"><span class="fs-emoji">' + cur.emoji + '</span><span>' + App.esc(cur.word) + '</span><small class="fs-ko">' + App.esc(cur.ko) + '</small></div>' +
-      '    <button class="replay-btn" id="phonicsHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="phonicsHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '  </div>' +
       '  <div class="focus-actions">' +
       '    <button class="btn soft round mini" id="phonicsPrev" aria-label="이전 알파벳">◀</button>' +
-      '    <button class="btn primary big done-btn" id="phonicsDone"><span>✓</span> 따라했어요</button>' +
-      '    <button class="btn soft round mini" id="phonicsNext" aria-label="다음 알파벳">▶</button>' +
+      '    <button class="btn check big" id="phonicsDone" aria-label="따라했어요">✓</button>' +
+      '    <button class="btn arrow big" id="phonicsNext" aria-label="다음 알파벳">→</button>' +
       '  </div>' +
       '</div>';
 
-    autoSpeak('phonics', sayText, 'en-US');
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [sayText], kind: 'repeat', next: true, arrow: 'phonicsNext' });
+    }
+    playGuide();
 
     function go(idx) {
       clearTimeout(phonicsTimer);
@@ -168,24 +164,17 @@
     const hear = document.getElementById('phonicsHear');
     hear.addEventListener('click', function () {
       bump(hear);
-      stopSpeakT();
-      App.speak(sayText, 'en-US', { rate: 0.72, pitch: 1.05 });
+      playGuide();
     });
     const doneBtn = document.getElementById('phonicsDone');
     doneBtn.addEventListener('click', function () {
       bump(doneBtn);
       stopSpeakT();
-      App.speak(sayText, 'en-US', { rate: 0.72, pitch: 1.05 });
       const res = App.award('english', 'phonics', cur.letter);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '🔤'] });
-      App.praise();
       clearTimeout(phonicsTimer);
-      if (App.journey(res, QUEST_MS)) return;
-      phonicsTimer = setTimeout(function () {
-        if (!alive() || E.sub !== 'phonics') return;
-        E.phonicsIdx = (E.phonicsIdx + 1) % letters.length;
-        renderPhonics(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.praiseNext('phonicsNext');
     });
     body.querySelectorAll('.phonics-chip').forEach(function (c) {
       c.addEventListener('click', function () {
@@ -194,7 +183,17 @@
       });
     });
     document.getElementById('phonicsPrev').addEventListener('click', function () { App.sfx('tap'); go(E.phonicsIdx - 1); });
-    document.getElementById('phonicsNext').addEventListener('click', function () { App.sfx('tap'); go(E.phonicsIdx + 1); });
+    document.getElementById('phonicsNext').addEventListener('click', function () {
+      App.sfx('tap');
+      stopSpeakT();
+      clearTimeout(phonicsTimer);
+      const res2 = App.award('english', 'phonics', cur.letter);
+      App.journey(res2);
+      App.nextStep(function () {
+        E.phonicsIdx = (E.phonicsIdx + 1) % letters.length;
+        if (alive() && E.sub === 'phonics') renderPhonics(body);
+      });
+    });
   }
 
   /* ================= 따라 말하기 (① 자동 재생 → ② ✓ 말했어요 → ③ ⭐ → ④ 다음 낱말 자동) ================= */
@@ -215,45 +214,47 @@
       '  <div class="read-word en-word">' + App.esc(wd.word) + '</div>' +
       '  <div class="read-sub">' + App.esc(wd.ko) + '</div>' +
       '  <div class="read-actions">' +
-      '    <button class="replay-btn" id="speakListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      '    <button class="btn primary big done-btn" id="speakDone" aria-label="따라 말했어요">✓ 따라 말했어요</button>' +
-      '    <button class="btn soft round mini" id="speakNext" aria-label="다음 낱말">▶</button>' +
+      '    <button class="replay-btn" id="speakListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      '    <button class="btn check big" id="speakDone" aria-label="따라 말했어요">✓</button>' +
+      '    <button class="btn arrow big" id="speakNext" aria-label="다음 낱말">→</button>' +
       '  </div>' +
       '</div>';
 
-    autoSpeak('speak', wd.word, 'en-US');
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [wd.word], kind: 'repeat', next: true, arrow: 'speakNext' });
+    }
+    playGuide();
 
     const listen = document.getElementById('speakListen');
     const doneBtn = document.getElementById('speakDone');
     listen.addEventListener('click', function () {
       bump(listen);
-      stopSpeakT();
       E.heard[wordKey] = true;
-      App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
+      playGuide();
     });
     doneBtn.addEventListener('click', function () {
       bump(doneBtn);
       stopSpeakT();
-      App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
       const res = App.award('english', 'speak', wordKey);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '🔤'] });
-      App.praise();
       const dots = body.querySelectorAll('.rdot');
       if (dots[E.speakIdx]) dots[E.speakIdx].classList.add('done');
       clearTimeout(speakTimer);
-      if (App.journey(res, QUEST_MS)) return;
-      speakTimer = setTimeout(function () {
-        if (!alive() || E.sub !== 'speak') return;
-        E.speakIdx = (E.speakIdx + 1) % words.length;
-        renderSpeak(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.praiseNext('speakNext');
     });
     const speakNext = document.getElementById('speakNext');
     if (speakNext) speakNext.addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(speakTimer);
-      E.speakIdx = (E.speakIdx + 1) % words.length;
-      renderSpeak(body);
+      stopSpeakT();
+      const res2 = App.award('english', 'speak', wordKey);
+      App.journey(res2);
+      App.nextStep(function () {
+        E.speakIdx = (E.speakIdx + 1) % words.length;
+        if (alive() && E.sub === 'speak') renderSpeak(body);
+      });
     });
   }
 
@@ -283,8 +284,9 @@
     body.innerHTML =
       '<div class="panel quiz-panel">' +
       '  <div class="quiz-top">' +
-      '    <button class="replay-btn compact quiz-listen" id="quizListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="quizListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    <div class="quiz-dots" aria-hidden="true">' + dots.join('') + '</div>' +
+      '    <button class="btn arrow big" id="quizNext" aria-label="다음 문제">→</button>' +
       '  </div>' +
       '  <div class="quiz-options">' +
       q.options.map(function (opt) {
@@ -298,11 +300,14 @@
       '  </div>' +
       '</div>';
 
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [wd.word], kind: 'listen', next: false });
+    }
     const listen = document.getElementById('quizListen');
     listen.addEventListener('click', function () {
       bump(listen);
-      stopSpeakT();
-      App.speak(wd.word, 'en-US', { rate: 0.7, pitch: 1.05 });
+      playGuide();
     });
 
     body.querySelectorAll('.quiz-opt').forEach(function (btn) {
@@ -314,18 +319,11 @@
           E.qSolved = true;
           stopSpeakT();
           body.querySelectorAll('.quiz-opt').forEach(function (x) { x.disabled = true; });
-          App.speak(wd.word, 'en-US', { rate: 0.72, pitch: 1.05 });
           const res = App.award('english', 'quiz', q.word);
           App.confetti(16, { emojis: ['✨', '⭐', '💜', '🔤'] });
-          App.praise();
           clearTimeout(quizTimer);
-          if (App.journey(res, QUEST_MS + 50)) return;
-          quizTimer = setTimeout(function () {
-            if (!alive() || E.sub !== 'quiz') return;
-            E.q = null;
-            renderQuiz(body);
-            if (E.q) App.speak(W(E.q.word).word, 'en-US', { rate: 0.7, pitch: 1.05 });
-          }, AUTO_MS);
+          App.journey(res);
+          App.guide({ say: [wd.word], praise: true, next: true, arrow: 'quizNext' });
         } else {
           App.sfx('wrong');
           if (E.qWrong.indexOf(opt) === -1) E.qWrong.push(opt);
@@ -336,10 +334,21 @@
       });
     });
 
+    const quizNext = document.getElementById('quizNext');
+    if (quizNext) quizNext.addEventListener('click', function () {
+      App.sfx('tap');
+      stopSpeakT();
+      clearTimeout(quizTimer);
+      App.nextStep(function () {
+        E.q = null;
+        if (alive() && E.sub === 'quiz') renderQuiz(body);
+      });
+    });
+
     if (!q.played) {
       q.played = true;
       const t = setTimeout(function () {
-        if (alive() && E.sub === 'quiz' && E.q === q && document.getElementById('quizListen')) App.speak(wd.word, 'en-US', { rate: 0.7, pitch: 1.05 });
+        if (alive() && E.sub === 'quiz' && E.q === q && document.getElementById('quizListen')) playGuide();
       }, 320);
       quizTimer = t;
     }
@@ -396,13 +405,13 @@
         return '<button class="dlg-chip' + (i === E.dlgIdx ? ' active' : '') + '" data-dlg="' + i + '" aria-label="' + (i + 1) + '번 대화">' + (i + 1) + '</button>';
       }).join('') +
       '    </div>' +
-      '    <button class="replay-btn compact" id="dlgReplay" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      (E.dlgFinished ? '<button class="btn soft round mini" id="dlgNext" aria-label="다음 대화">▶</button>' : '') +
+      '    <button class="replay-btn" id="dlgReplay" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      (E.dlgFinished ? '<button class="btn arrow big" id="dlgNext" aria-label="다음 대화">→</button>' : '') +
       '  </div>' +
       '  <div class="dlg-chat" id="dlgChat">' + chat + '</div>' +
       '  <div class="dlg-foot">' +
       (cur && cur.who === 'uni' && !E.dlgFinished
-        ? '<button class="dlg-continue btn primary big" id="dlgContinue" aria-label="이제 내가 답할래">👆</button>'
+        ? '<button class="dlg-continue btn primary big" id="dlgContinue" aria-label="다음"><span class="dlg-go">→</span></button>'
         : '') +
       '  </div>' +
       '</div>';
@@ -444,6 +453,7 @@
       if (!cur || cur.who !== 'uni') return;
       App.sfx('tap');
       clearTimeout(dlgTimer);
+      stopSpeakT();
       E.dlgStep++;
       renderDialogue(body);
     });
@@ -451,9 +461,12 @@
     if (nxt) nxt.addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(dlgTimer);
-      E.dlgIdx = (E.dlgIdx + 1) % list.length;
-      E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
-      renderDialogue(body);
+      stopSpeakT();
+      App.nextStep(function () {
+        E.dlgIdx = (E.dlgIdx + 1) % list.length;
+        E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
+        if (alive() && E.sub === 'dialogue') renderDialogue(body);
+      });
     });
 
     body.querySelectorAll('.dlg-opt').forEach(function (btn) {
@@ -470,16 +483,10 @@
             E.dlgFinished = true;
             const res = App.award('english', 'dialogue', dlg.id);
             App.confetti(22, { emojis: ['✨', '⭐', '💜', '💬'] });
-            App.praise();
             renderDialogue(body);
             clearTimeout(dlgTimer);
-            if (App.journey(res, QUEST_MS + 150)) return;
-            dlgTimer = setTimeout(function () {
-              if (!alive() || E.sub !== 'dialogue') return;
-              E.dlgIdx = (E.dlgIdx + 1) % list.length;
-              E.dlgStep = 0; E.dlgAnswers = []; E.dlgWrong = []; E.dlgFinished = false; E.dlgSpokenAt = null;
-              renderDialogue(body);
-            }, AUTO_MS + 350);
+            App.journey(res);
+            App.praiseNext('dlgNext');
           } else {
             renderDialogue(body);
           }
@@ -501,6 +508,11 @@
         const t = setTimeout(function () {
           if (!alive() || E.sub !== 'dialogue') return;
           speakUni();
+          /* 유니콘 말이 끝나면 화살표(→)를 반짝여 다음을 눌러 달라 */
+          setTimeout(function () {
+            if (!alive() || E.sub !== 'dialogue' || E.dlgFinished) return;
+            App.pulseArrow('dlgContinue');
+          }, 2400);
         }, E.dlgStep === 0 ? 320 : 180);
         quizTimer = t;
       }
@@ -509,7 +521,7 @@
       clearTimeout(dlgTimer);
       dlgTimer = setTimeout(function () {
         if (!alive() || E.sub !== 'dialogue') return;
-        if (!E.dlgFinished && E.dlgStep + 1 < steps.length) {
+        if (!E.dlgFinished && E.dlgStep + 1 < steps.length && steps[E.dlgStep + 1] && steps[E.dlgStep + 1].who === 'uni') {
           E.dlgStep++;
           renderDialogue(body);
         }

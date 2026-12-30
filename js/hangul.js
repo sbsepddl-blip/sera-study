@@ -21,10 +21,10 @@
   let mergeTimer = null, readTimer = null, soundTimer = null, comboAutoTimer = null, traceTimer = null, speakT = null;
 
   const SUBS = [
-    { k: 'sound', ic: '🔊', l: '소리' },
-    { k: 'combo', ic: '🧩', l: '조합' },
-    { k: 'trace', ic: '✏️', l: '쓰기' },
-    { k: 'read', ic: '📖', l: '읽기' }
+    { k: 'sound', ic: '🔊' },
+    { k: 'combo', ic: '🧩' },
+    { k: 'trace', ic: '✏️' },
+    { k: 'read', ic: '📖' }
   ];
 
   function hg() { return App.levelData().hangul; }
@@ -39,13 +39,6 @@
       return { char: t.char, parts: t.parts || '', name: !!t.name };
     });
   }
-  /* 그 글자가 들어 있는 소리 카드 문구 (예: ㄱ → "그, 기린") */
-  function phraseOf(char) {
-    const s = (hg().sounds || []).find(function (x) { return x.char === char; });
-    if (s) return s.say + ', ' + s.word;
-    return CONS_SAY[char] || VOW_SAY[char] || char;
-  }
-
   function bump(el) {
     if (!el) return;
     el.classList.remove('bumped');
@@ -61,16 +54,6 @@
   }
   function alive() { return App.tab === 'hangul' && !!document.getElementById('hangulBody'); }
   function stopSpeakT() { clearTimeout(speakT); speakT = null; }
-  /* 새 문제가 뜨면 잠깐 뒤 그 문제의 소리를 자동으로 들려줘요 */
-  function autoSpeak(sub, text, lang) {
-    stopSpeakT();
-    speakT = setTimeout(function () {
-      speakT = null;
-      if (!alive() || H.sub !== sub) return;
-      App.speak(text, lang || 'ko-KR', { rate: 0.8 });
-    }, AUTO_SPEAK_MS);
-  }
-
   /* 퀘스트에서 넘어온 목표(아이템/활동)를 그 화면에 세팅 */
   function applyPending() {
     const p = App.pendingFor('hangul');
@@ -112,7 +95,7 @@
       '  </div>' +
       '  <div class="sub-tabs" role="tablist">' +
       SUBS.map(function (s) {
-        return '<button class="sub-tab' + (H.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (H.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span>' + s.l + '</button>';
+        return '<button class="sub-tab' + (H.sub === s.k ? ' active' : '') + '" data-sub="' + s.k + '" role="tab" aria-selected="' + (H.sub === s.k) + '"><span class="st-ic">' + s.ic + '</span><span class="st-lb" aria-hidden="true"> </span></button>';
       }).join('') +
       '  </div>' +
       '  <div class="area-body" id="hangulBody"></div>' +
@@ -153,14 +136,14 @@
     else renderRead(body);
   }
 
-  /* ================= 소리 (① 자동 재생 → ② ✓ 따라했어요 → ③ ⭐ → ④ 다음 글자 자동) ================= */
+  /* ================= 소리 (① 항목 소리 → "소리를 따라 해 보세요." → 텀 → "다음을 눌러 주세요." + → 반짝) ================= */
   function renderSound(body) {
     const data = hg();
     const sounds = data.sounds;
     const done = App.doneList('hangul', 'sound');
     if (H.soundIdx >= sounds.length) H.soundIdx = 0;
     const cur = sounds[H.soundIdx];
-    const sayText = cur.say + ', ' + cur.word;
+    const sayText = cur.say; /* 화면에 보이는 것만: 소리 카드 화면(ㄱ + 기린 그림)에서는 "그"만 */
     body.innerHTML =
       '<div class="panel focus-panel sound-panel">' +
       '  <div class="focus-chips">' +
@@ -172,16 +155,20 @@
       '    <div class="fs-char" id="soundChar">' + cur.char + '</div>' +
       '    <div class="fs-say">' + cur.say + '</div>' +
       '    <div class="fs-word"><span class="fs-emoji">' + cur.emoji + '</span>' + cur.word + '</div>' +
-      '    <button class="replay-btn" id="soundHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '    <button class="replay-btn" id="soundHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '  </div>' +
       '  <div class="focus-actions">' +
       '    <button class="btn soft round mini" id="soundPrev" aria-label="이전 글자">◀</button>' +
-      '    <button class="btn primary big done-btn" id="soundDone"><span>✓</span> 따라했어요</button>' +
-      '    <button class="btn soft round mini" id="soundNext" aria-label="다음 글자">▶</button>' +
+      '    <button class="btn check big" id="soundDone" aria-label="따라했어요">✓</button>' +
+      '    <button class="btn arrow big" id="soundNext" aria-label="다음 글자">→</button>' +
       '  </div>' +
       '</div>';
 
-    autoSpeak('sound', sayText, 'ko-KR');
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [sayText], kind: 'repeat', next: true, arrow: 'soundNext' });
+    }
+    playGuide();
 
     function go(idx) {
       clearTimeout(soundTimer);
@@ -192,22 +179,16 @@
     const hear = document.getElementById('soundHear');
     hear.addEventListener('click', function () {
       bump(hear);
-      App.speak(sayText, 'ko-KR', { rate: 0.8 });
+      playGuide();
     });
     const doneBtn = document.getElementById('soundDone');
     doneBtn.addEventListener('click', function () {
       bump(doneBtn);
-      App.speak(sayText, 'ko-KR', { rate: 0.8 });
+      stopSpeakT();
       const res = App.award('hangul', 'sound', cur.char);
       App.confetti(14, { emojis: ['✨', '⭐', '💜'] });
-      App.praise();
-      clearTimeout(soundTimer);
-      if (App.journey(res, QUEST_MS)) return;
-      soundTimer = setTimeout(function () {
-        if (!alive() || H.sub !== 'sound') return;
-        H.soundIdx = (H.soundIdx + 1) % sounds.length;
-        renderSound(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.praiseNext('soundNext');
     });
     body.querySelectorAll('.sound-chip').forEach(function (c) {
       c.addEventListener('click', function () {
@@ -216,17 +197,31 @@
       });
     });
     document.getElementById('soundPrev').addEventListener('click', function () { App.sfx('tap'); go(H.soundIdx - 1); });
-    document.getElementById('soundNext').addEventListener('click', function () { App.sfx('tap'); go(H.soundIdx + 1); });
+    document.getElementById('soundNext').addEventListener('click', function () {
+      App.sfx('tap');
+      stopSpeakT();
+      clearTimeout(soundTimer);
+      /* ✓를 안 눌렀어도 화살표로 넘어가면 오늘 한 것으로 기록 */
+      const res2 = App.award('hangul', 'sound', cur.char);
+      App.journey(res2);
+      App.nextStep(function () {
+        H.soundIdx = (H.soundIdx + 1) % sounds.length;
+        if (alive() && H.sub === 'sound') renderSound(body);
+      });
+    });
   }
 
-  /* ================= 조합 놀이 ================= */
+  /* ================= 조합 놀이 =================
+     화면에 보이는 두 글자만 들려줘요: ㄱ → "그", ㅏ → "아" → "소리를 따라 해 보세요."
+     (전에는 ㄱ의 소리 카드 문구인 "그, 기린"이 나와서 화면(ㄱ+ㅏ=?)과 안 맞았어요)
+     둘 다 누르면 합쳐져 "가" → 칭찬 → "다음을 눌러 주세요." + → 반짝 */
   function renderCombo(body) {
     const combos = hg().combos;
     if (H.comboIdx >= combos.length) H.comboIdx = 0;
     const cur = combos[H.comboIdx];
     const done = App.doneList('hangul', 'combo');
-    const cText = phraseOf(cur.c);
-    const vText = phraseOf(cur.v);
+    const cSnd = CONS_SAY[cur.c] || cur.c;
+    const vSnd = VOW_SAY[cur.v] || cur.v;
     body.innerHTML =
       '<div class="panel combo-panel">' +
       '  <div class="combo-chips">' +
@@ -235,9 +230,9 @@
       }).join('') +
       '  </div>' +
       '  <div class="combo-stage' + (H.comboMerged ? ' merged' : '') + '">' +
-      '    <button class="combo-card c-card' + (H.comboSel.c ? ' sel' : '') + '" data-part="c" aria-label="' + (CONS_SAY[cur.c] || cur.c) + '"><span>' + cur.c + '</span><small>자음</small></button>' +
+      '    <button class="combo-card c-card' + (H.comboSel.c ? ' sel' : '') + '" data-part="c" aria-label="' + cSnd + '"><span>' + cur.c + '</span><small>자음</small></button>' +
       '    <span class="combo-op">+</span>' +
-      '    <button class="combo-card v-card' + (H.comboSel.v ? ' sel' : '') + '" data-part="v" aria-label="' + (VOW_SAY[cur.v] || cur.v) + '"><span>' + cur.v + '</span><small>모음</small></button>' +
+      '    <button class="combo-card v-card' + (H.comboSel.v ? ' sel' : '') + '" data-part="v" aria-label="' + vSnd + '"><span>' + cur.v + '</span><small>모음</small></button>' +
       '    <span class="combo-op eq">=</span>' +
       '    <div class="combo-result' + (H.comboMerged ? ' show' : '') + '" id="comboResult">' + (H.comboMerged ? cur.result : '?') + '</div>' +
       '  </div>' +
@@ -245,13 +240,13 @@
       '  <div class="combo-actions">' +
       '    <button class="btn soft round mini" id="comboPrev" aria-label="이전 글자">◀</button>' +
       '    <button class="btn soft round mini" id="comboAgain" aria-label="다시">🔄</button>' +
-      '    <button class="replay-btn compact" id="comboHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      '    <button class="btn soft round mini" id="comboNext" aria-label="다음 글자">▶</button>' +
+      '    <button class="replay-btn" id="comboHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      '    <button class="btn arrow big" id="comboNext" aria-label="다음 글자">→</button>' +
       '  </div>' +
       '</div>';
 
-    /* ① 새 글자가 뜨면 자음 소리를 먼저 들려줘요 (예: "그, 기린") */
-    if (!H.comboMerged) autoSpeak('combo', cText, 'ko-KR');
+    /* ① 새 글자가 뜨면 화면의 두 글자 소리: "그", "아" → "소리를 따라 해 보세요." */
+    if (!H.comboMerged) App.guide({ say: [cSnd, vSnd], kind: 'repeat', next: false });
 
     const cBtn = body.querySelector('.c-card');
     const vBtn = body.querySelector('.v-card');
@@ -261,10 +256,10 @@
       stopSpeakT();
       if (part === 'c') {
         if (!H.comboSel.c) { H.comboSel.c = true; cBtn.classList.add('sel'); bump(cBtn); }
-        App.speak(cText, 'ko-KR', { rate: 0.8 });
+        App.speak(cSnd, 'ko-KR', { rate: 0.8 });
       } else {
         if (!H.comboSel.v) { H.comboSel.v = true; vBtn.classList.add('sel'); bump(vBtn); }
-        App.speak(vText, 'ko-KR', { rate: 0.8 });
+        App.speak(vSnd, 'ko-KR', { rate: 0.8 });
       }
       if (H.comboSel.c && H.comboSel.v) {
         clearTimeout(mergeTimer);
@@ -272,25 +267,21 @@
           if (!alive() || H.sub !== 'combo') return;
           H.comboMerged = true;
           App.sfx('pop');
-          App.speak(cur.result, 'ko-KR', { rate: 0.78 });
           const res = App.award('hangul', 'combo', cur.result);
           App.confetti(14, { emojis: ['✨', '💜', '⭐'] });
-          App.praise();
           renderCombo(body);
-          clearTimeout(comboAutoTimer);
-          if (App.journey(res, QUEST_MS)) return;
-          comboAutoTimer = setTimeout(function () {
-            if (!alive() || H.sub !== 'combo') return;
-            H.comboIdx = (H.comboIdx + 1) % combos.length;
-            H.comboSel = { c: false, v: false }; H.comboMerged = false;
-            renderCombo(body);
-          }, AUTO_MS);
+          App.journey(res);
+          App.guide({ say: [cur.result], praise: true, next: true, arrow: 'comboNext' });
         }, 380);
       }
     }
     cBtn.addEventListener('click', function () { pick('c'); });
     vBtn.addEventListener('click', function () { pick('v'); });
 
+    function hearGuide() {
+      if (H.comboMerged) App.guide({ say: [cur.result], praise: true, next: true, arrow: 'comboNext' });
+      else App.guide({ say: [cSnd, vSnd], kind: 'repeat', next: false });
+    }
     body.querySelectorAll('.combo-chip').forEach(function (chip) {
       chip.addEventListener('click', function () {
         const idx = parseInt(chip.getAttribute('data-idx'), 10) || 0;
@@ -319,20 +310,22 @@
     if (hear) hear.addEventListener('click', function () {
       bump(hear);
       stopSpeakT();
-      if (H.comboMerged) App.speak(cur.result, 'ko-KR', { rate: 0.78 });
-      else App.speakSeq([cText, vText], 'ko-KR', { rate: 0.8 });
+      hearGuide();
     });
     const next = document.getElementById('comboNext');
     if (next) next.addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(comboAutoTimer);
-      H.comboIdx = (H.comboIdx + 1) % combos.length;
-      H.comboSel = { c: false, v: false }; H.comboMerged = false;
-      renderCombo(body);
+      stopSpeakT();
+      App.nextStep(function () {
+        H.comboIdx = (H.comboIdx + 1) % combos.length;
+        H.comboSel = { c: false, v: false }; H.comboMerged = false;
+        if (alive() && H.sub === 'combo') renderCombo(body);
+      });
     });
   }
 
-  /* ================= 따라쓰기 (① 자동 재생 → ② 따라쓰기 ✓ → ③ ⭐ → ④ 다음 글자 자동) ================= */
+  /* ================= 따라쓰기 (① 글자 소리 → "따라 써 보세요." → 텀 → "다음을 눌러 주세요." + → 반짝) ================= */
   function renderTrace(body) {
     const items = traceItems();
     if (H.traceIdx >= items.length) H.traceIdx = 0;
@@ -351,7 +344,7 @@
       '  <div class="trace-side panel">' +
       '    <div class="trace-topline">' +
       '      <span class="trace-parts">' + cur.char + ' <b>=</b> ' + App.esc(cur.parts) + '</span>' +
-      '      <button class="replay-btn compact" id="traceHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
+      '      <button class="replay-btn" id="traceHear" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
       '    </div>' +
       '    <div class="trace-chips">' +
       items.map(function (it, i) {
@@ -367,13 +360,17 @@
       '    <div class="trace-actions">' +
       '      <button class="btn soft round mini" id="tracePrev" aria-label="이전 글자">◀</button>' +
       '      <button class="btn soft round mini" id="traceClear" aria-label="지우기">🗑️</button>' +
-      '      <button class="btn primary big check" id="traceCheck" aria-label="다 썼어요">✓</button>' +
-      '      <button class="btn soft round mini" id="traceNext" aria-label="다음 글자">▶</button>' +
+      '      <button class="btn check big" id="traceCheck" aria-label="다 썼어요">✓</button>' +
+      '      <button class="btn arrow big" id="traceNext" aria-label="다음 글자">→</button>' +
       '    </div>' +
       '  </div>' +
       '</div>';
 
-    autoSpeak('trace', cur.char, 'ko-KR');
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [cur.char], kind: 'write', next: true, gap: 5000, arrow: 'traceNext' });
+    }
+    playGuide();
 
     /* --- 캔버스 세팅 --- */
     const canvas = document.getElementById('traceCanvas');
@@ -531,8 +528,7 @@
     const hear = document.getElementById('traceHear');
     hear.addEventListener('click', function () {
       bump(hear);
-      stopSpeakT();
-      App.speak(cur.char, 'ko-KR', { rate: 0.75 });
+      playGuide();
     });
     const clearBtn = document.getElementById('traceClear');
     clearBtn.addEventListener('click', function () {
@@ -557,20 +553,14 @@
         return;
       }
       toastEl.classList.remove('show');
-      App.speak(cur.char, 'ko-KR', { rate: 0.75 });
       const res = App.award('hangul', 'trace', cur.char);
       successEl.classList.add('show');
       App.confetti(18, { emojis: ['✨', '⭐', '💜', '✏️'] });
-      App.praise();
       const chip = body.querySelector('.trace-chip[data-idx="' + H.traceIdx + '"]');
       if (chip) chip.classList.add('done');
       clearTimeout(traceTimer);
-      if (App.journey(res, QUEST_MS)) return;
-      traceTimer = setTimeout(function () {
-        if (!alive() || H.sub !== 'trace') return;
-        H.traceIdx = (H.traceIdx + 1) % items.length;
-        renderTrace(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.guide({ say: [cur.char], praise: true, next: true, arrow: 'traceNext' });
     });
     const prevBtn = document.getElementById('tracePrev');
     prevBtn.addEventListener('click', function () {
@@ -583,12 +573,20 @@
     nextBtn.addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(traceTimer);
-      H.traceIdx = (H.traceIdx + 1) % items.length;
-      renderTrace(body);
+      stopSpeakT();
+      /* ✓ 없이 화살표로 넘어가도 글자를 한 번 읽어 주고 오늘 한 것으로 기록 */
+      if (!successEl.classList.contains('show')) {
+        const res2 = App.award('hangul', 'trace', cur.char);
+        App.journey(res2);
+      }
+      App.nextStep(function () {
+        H.traceIdx = (H.traceIdx + 1) % items.length;
+        if (alive() && H.sub === 'trace') renderTrace(body);
+      });
     });
   }
 
-  /* ================= 따라 읽기 (① 자동 재생 → ② ✓ 따라 읽었어요 → ③ ⭐ → ④ 다음 낱말 자동) ================= */
+  /* ================= 따라 읽기 (① 낱말 소리 → "소리를 따라 해 보세요." → 텀 → "다음을 눌러 주세요." + → 반짝) ================= */
   function renderRead(body) {
     const items = hg().read;
     if (H.readIdx >= items.length) H.readIdx = 0;
@@ -605,45 +603,47 @@
       '  <div class="read-word">' + App.esc(cur.text) + '</div>' +
       '  <div class="read-sub">' + App.esc(cur.sub) + '</div>' +
       '  <div class="read-actions">' +
-      '    <button class="replay-btn" id="readListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span> 다시 듣기</button>' +
-      '    <button class="btn primary big done-btn" id="readDone" aria-label="따라 읽었어요">✓ 따라 읽었어요</button>' +
-      '    <button class="btn soft round mini" id="readNext" aria-label="다음 낱말">▶</button>' +
+      '    <button class="replay-btn" id="readListen" aria-label="다시 듣기"><span class="rp-ic">🔊</span></button>' +
+      '    <button class="btn check big" id="readDone" aria-label="따라 읽었어요">✓</button>' +
+      '    <button class="btn arrow big" id="readNext" aria-label="다음 낱말">→</button>' +
       '  </div>' +
       '</div>';
 
-    autoSpeak('read', cur.text, 'ko-KR');
+    function playGuide() {
+      stopSpeakT();
+      App.guide({ say: [cur.text], kind: 'repeat', next: true, arrow: 'readNext' });
+    }
+    playGuide();
 
     const listen = document.getElementById('readListen');
     const doneBtn = document.getElementById('readDone');
     listen.addEventListener('click', function () {
       bump(listen);
-      stopSpeakT();
       H.heard[cur.text] = true;
-      App.speak(cur.text, 'ko-KR', { rate: 0.72 });
+      playGuide();
     });
     doneBtn.addEventListener('click', function () {
       bump(doneBtn);
       stopSpeakT();
-      App.speak(cur.text, 'ko-KR', { rate: 0.72 });
       const res = App.award('hangul', 'read', cur.text);
       App.confetti(14, { emojis: ['✨', '⭐', '💜', '📖'] });
-      App.praise();
       const dots = body.querySelectorAll('.rdot');
       if (dots[H.readIdx]) dots[H.readIdx].classList.add('done');
       clearTimeout(readTimer);
-      if (App.journey(res, QUEST_MS)) return;
-      readTimer = setTimeout(function () {
-        if (!alive() || H.sub !== 'read') return;
-        H.readIdx = (H.readIdx + 1) % items.length;
-        renderRead(body);
-      }, AUTO_MS);
+      App.journey(res);
+      App.praiseNext('readNext');
     });
     const readNext = document.getElementById('readNext');
     if (readNext) readNext.addEventListener('click', function () {
       App.sfx('tap');
       clearTimeout(readTimer);
-      H.readIdx = (H.readIdx + 1) % items.length;
-      renderRead(body);
+      stopSpeakT();
+      const res2 = App.award('hangul', 'read', cur.text);
+      App.journey(res2);
+      App.nextStep(function () {
+        H.readIdx = (H.readIdx + 1) % items.length;
+        if (alive() && H.sub === 'read') renderRead(body);
+      });
     });
   }
 
